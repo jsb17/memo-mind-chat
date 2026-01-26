@@ -1,0 +1,248 @@
+import os
+import uuid
+from fastapi import FastAPI, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
+
+from .config import settings
+from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction
+from .llm_ollama import ollama_embed, ollama_chat
+from .vdb import get_client, ensure_collection, collection_name
+from .hybrid_search import bm25_rank
+
+app = FastAPI(title="Personal Memo RAG Chatbot")
+# ✅ CORS 허용 (프론트 개발서버에서 호출 가능하게)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",  # Vite 기본
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],   # OPTIONS 포함 전부 허용
+    allow_headers=["*"],
+)
+ensure_dirs()
+
+# -----------------------
+# 요청/응답 스키마
+# -----------------------
+class RegisterMemoReq(BaseModel):
+    user_id: str
+    file_id: str
+    title: str | None = None
+
+class DeleteMemoReq(BaseModel):
+    user_id: str
+    memo_id: str  # point id (= "{file_id}_{chunk_index}")
+
+class ChatReq(BaseModel):
+    user_id: str
+    chat_id: str
+    message: str
+    top_k: int = 5
+
+# -----------------------
+# 유틸
+# -----------------------
+def read_text_file(path: str) -> str:
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        return f.read()
+
+def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recent_turns: list[dict]) -> str:
+    instr = load_instruction(chat_id)
+    system = instr.get("system", "")
+    profile = instr.get("profile", {})
+
+    recent = recent_turns[-5:] if len(recent_turns) > 5 else recent_turns
+    convo_text = ""
+    for t in recent:
+        convo_text += f"{t['role'].upper()}: {t['content']}\n"
+
+    ctx = "\n\n".join([f"- {c}" for c in retrieved_chunks])
+
+    prompt = f"""[SYSTEM]
+{system}
+
+[PROFILE(JSON)]
+{profile}
+
+[RECENT_CONVERSATION]
+{convo_text}
+
+[RETRIEVED_MEMOS]
+{ctx}
+
+[USER]
+{user_msg}
+
+[INSTRUCTION]
+- 위 메모/대화 문맥을 참고해서 한국어로 쉽게 설명해줘.
+- 모르면 모른다고 말하고, 어떤 정보가 더 필요한지 한 줄로 알려줘.
+"""
+    return prompt
+
+# -----------------------
+# API
+# -----------------------
+@app.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+    file_id = str(uuid.uuid4())
+    save_path = os.path.join(settings.UPLOAD_DIR, f"{file_id}_{file.filename}")
+    with open(save_path, "wb") as f:
+        f.write(await file.read())
+    return {"file_id": file_id, "filename": file.filename, "path": save_path}
+
+@app.post("/register")
+def register_memo(req: RegisterMemoReq):
+    """
+    업로드된 파일을 읽어 임베딩 후 Qdrant에 upsert
+    """
+    # 업로드 디렉토리에서 file_id로 파일 찾기
+    target = None
+    for name in os.listdir(settings.UPLOAD_DIR):
+        if name.startswith(req.file_id + "_"):
+            target = os.path.join(settings.UPLOAD_DIR, name)
+            break
+    if target is None:
+        return {"ok": False, "error": "file_id not found"}
+
+    text = read_text_file(target)
+    title = req.title or os.path.basename(target)
+
+    chunks = [c.strip() for c in text.split("\n\n") if c.strip()]
+    if not chunks:
+        return {"ok": False, "error": "empty document"}
+
+    client = get_client()
+    cname = collection_name(req.user_id)
+
+    # 첫 chunk로 벡터 길이 확인 후 컬렉션 생성(최초 1회)
+    first_emb = ollama_embed(chunks[0])
+    ensure_collection(req.user_id, vector_size=len(first_emb))
+
+    points = []
+    memo_ids = []
+
+    # 첫 chunk 포함해서 모두 upsert
+    for i, chunk in enumerate(chunks):
+        emb = first_emb if i == 0 else ollama_embed(chunk)
+        memo_id = f"{req.file_id}_{i}"
+
+        points.append(
+            PointStruct(
+                id=memo_id,  # 문자열 id 사용 가능
+                vector=emb,
+                payload={
+                    "text": chunk,
+                    "file_id": req.file_id,
+                    "title": title,
+                    "source_path": target,
+                    "chunk_index": i,
+                },
+            )
+        )
+        memo_ids.append(memo_id)
+
+    client.upsert(collection_name=cname, points=points)
+    return {"ok": True, "stored_chunks": len(memo_ids), "memo_ids": memo_ids}
+
+@app.post("/delete_memo")
+def delete_memo(req: DeleteMemoReq):
+    """
+    Qdrant point 삭제
+    """
+    client = get_client()
+    cname = collection_name(req.user_id)
+
+    client.delete(collection_name=cname, points_selector=[req.memo_id])
+    return {"ok": True}
+
+@app.get("/list_memos")
+def list_memos(user_id: str, limit: int = 50):
+    """
+    Qdrant에서 스크롤로 payload 일부를 가져와 file_id 단위로 간단 묶기
+    - 실서비스면 SQLite 메타DB로 '파일 단위' 목록을 별도로 관리 추천
+    """
+    client = get_client()
+    cname = collection_name(user_id)
+
+    # 컬렉션이 없으면 빈 목록
+    existing = [c.name for c in client.get_collections().collections]
+    if cname not in existing:
+        return {"items": []}
+
+    # scroll로 points payload 가져오기
+    points, _next = client.scroll(
+        collection_name=cname,
+        limit=limit,
+        with_payload=True,
+        with_vectors=False,
+    )
+
+    seen = {}
+    for p in points:
+        md = p.payload or {}
+        file_id = md.get("file_id", "unknown")
+        if file_id not in seen:
+            seen[file_id] = {
+                "file_id": file_id,
+                "title": md.get("title", ""),
+                "sample_memo_id": str(p.id),
+            }
+
+    return {"items": list(seen.values())}
+
+@app.post("/chat")
+def chat(req: ChatReq):
+    """
+    1) Qdrant vector search
+    2) BM25 재랭크로 하이브리드 흉내(semantic 후보군 -> keyword로 재정렬)
+    3) 최근 5턴 + 지침/프로필 + 검색결과로 프롬프트 생성
+    4) Ollama generate
+    5) 대화 이력 JSON 누적 저장
+    """
+    client = get_client()
+    cname = collection_name(req.user_id)
+
+    # 컬렉션 없으면 검색 결과 없이 진행
+    existing = [c.name for c in client.get_collections().collections]
+    has_col = cname in existing
+
+    docs = []
+    if has_col:
+        q_emb = ollama_embed(req.message)
+
+        # 넉넉히 후보를 뽑아서 BM25로 재정렬
+        candidates = client.search(
+            collection_name=cname,
+            query_vector=q_emb,
+            limit=max(req.top_k * 3, 10),
+            with_payload=True,
+        )
+
+        # payload에 "text"로 저장해둔 chunk를 꺼냄
+        docs = [(c.payload or {}).get("text", "") for c in candidates]
+        docs = [d for d in docs if d.strip()]
+
+    if docs:
+        top_idx = bm25_rank(req.message, docs, top_k=req.top_k)
+        picked = [docs[i] for i in top_idx]
+    else:
+        picked = []
+
+    history = load_chat_history(req.chat_id)
+    prompt = build_prompt(
+        chat_id=req.chat_id,
+        user_msg=req.message,
+        retrieved_chunks=picked,
+        recent_turns=history
+    )
+
+    append_chat(req.chat_id, "user", req.message)
+    answer = ollama_chat(prompt)
+    append_chat(req.chat_id, "assistant", answer)
+
+    return {"answer": answer, "retrieved": picked}
