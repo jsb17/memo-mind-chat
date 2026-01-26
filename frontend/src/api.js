@@ -1,3 +1,5 @@
+// frontend/src/api.js: 백엔드(API 서버)와 통신하는 함수들을 모아둔 파일
+
 const BASE = "http://localhost:8000";
 
 export async function uploadFile(file) {
@@ -30,11 +32,26 @@ export async function deleteMemo({ user_id, memo_id }) {
   return res.json();
 }
 
-export async function chat({ user_id, chat_id, message, top_k = 5 }) {
-  const res = await fetch(`${BASE}/chat`, {
+// 스트리밍 채팅: 서버가 text/plain으로 토큰(조각) 보내면 그대로 받아서 onDelta로 넘김
+export async function chatStream(payload, onDelta) {
+  const res = await fetch(`${BASE}/chat_stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id, chat_id, message, top_k }),
+    body: JSON.stringify(payload),
   });
-  return res.json();
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || "chat_stream failed");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const chunk = decoder.decode(value, { stream: true });
+    onDelta(chunk);
+  }
 }

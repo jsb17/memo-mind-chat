@@ -80,8 +80,8 @@ v
 
 ## 📂 프로젝트 구조
 
-```txt
-my-agent-chatbot/
+```
+me/
   backend/
     app/
       main.py            # FastAPI 엔드포인트 정의
@@ -96,17 +96,26 @@ my-agent-chatbot/
       instructions/      # 채팅방별 지침/프로필(JSON)
     requirements.txt     # 백엔드 의존성
 
-  frontend/
-    src/
-      api.js             # 백엔드 API 호출 모음
-      App.jsx            # 전체 레이아웃
-      components/
-        UploadPanel.jsx  # 메모 업로드/등록 UI
-        MemoList.jsx     # 메모 목록 UI
-        ChatPanel.jsx    # 챗봇 대화 UI
-    index.html
-    package.json
-    vite.config.js
+
+
+memo-mind-chat/
+    ├── backend/ 
+    ├── frontend/ 
+        ├── src/
+            ├── components/     # React 메인 화면에 조립될 컴포넌트 묶음
+                ├── ChatPanel.jsx   # 챗봇 대화 UI
+                ├── MemoList.jsx    # 메모 목록 UI
+                ├── Sidebar.jsx     # 사이드바 UI
+                ├── UploadPanel.jsx # 메모 업로드/등록 UI
+            ├── api.js          # 백엔드(API 서버)와 통신하는 함수 모음
+            ├── App.jsx         # React 메인 화면 구성
+            ├── main.jsx        # React 시작점(entry point)
+        ├── index.html          # 웹페이지 시작점(entry point)
+        ├── package-lock.json   # 사용 라이브러리 + 실제 버전 명시(완전 동일한 라이브러리 조합 보장)
+        ├── package.json        # 사용 라이브러리 명시
+        ├── vite.config.js      # Vite 설정 파일
+    ├── .gitignore  # git 무시 파일 목록
+    ├── README.md   # 프로젝트 설명서
 ```
 
 ## ⚙️ 기술 스택

@@ -1,6 +1,7 @@
 import os
 import uuid
 from fastapi import FastAPI, UploadFile, File
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -8,7 +9,7 @@ from qdrant_client.http.models import PointStruct, Filter, FieldCondition, Match
 
 from .config import settings
 from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction
-from .llm_ollama import ollama_embed, ollama_chat
+from .llm_ollama import ollama_embed, ollama_chat, ollama_chat_stream
 from .vdb import get_client, ensure_collection, collection_name
 from .hybrid_search import bm25_rank
 
@@ -246,3 +247,54 @@ def chat(req: ChatReq):
     append_chat(req.chat_id, "assistant", answer)
 
     return {"answer": answer, "retrieved": picked}
+
+@app.post("/chat_stream")
+def chat_stream(req: ChatReq):
+    """
+    /chat 과 동일한 로직인데, 답변을 스트리밍으로 반환
+    - 프론트는 수신 chunk를 그대로 화면에 이어붙임
+    """
+    client = get_client()
+    cname = collection_name(req.user_id)
+
+    existing = [c.name for c in client.get_collections().collections]
+    has_col = cname in existing
+
+    docs = []
+    if has_col:
+        q_emb = ollama_embed(req.message)
+        candidates = client.search(
+            collection_name=cname,
+            query_vector=q_emb,
+            limit=max(req.top_k * 3, 10),
+            with_payload=True,
+        )
+        docs = [(c.payload or {}).get("text", "") for c in candidates]
+        docs = [d for d in docs if d.strip()]
+
+    if docs:
+        top_idx = bm25_rank(req.message, docs, top_k=req.top_k)
+        picked = [docs[i] for i in top_idx]
+    else:
+        picked = []
+
+    history = load_chat_history(req.chat_id)
+    prompt = build_prompt(
+        chat_id=req.chat_id,
+        user_msg=req.message,
+        retrieved_chunks=picked,
+        recent_turns=history
+    )
+
+    # 대화 저장(사용자)
+    append_chat(req.chat_id, "user", req.message)
+
+    def gen():
+      full = ""
+      for delta in ollama_chat_stream(prompt):
+          full += delta
+          yield delta
+      # 스트림 끝나면 최종 답을 저장
+      append_chat(req.chat_id, "assistant", full)
+
+    return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
