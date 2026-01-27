@@ -3,21 +3,36 @@ import json
 from typing import Iterator
 from .config import settings, get_chat_model
 
-def _auth_headers() -> dict:
-    if not settings.OLLAMA_API_KEY:
-        return {}
-    return {"Authorization": f"Bearer {settings.OLLAMA_API_KEY}"}
+def _auth_headers():
+    h = {"Content-Type": "application/json"}
+    if settings.OLLAMA_API_KEY:
+        h["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY}"
+    return h
 
-def ollama_embed(text: str) -> list[float]:
-    url = f"{settings.OLLAMA_BASE_URL}/api/embeddings"
-    r = requests.post(
-        url,
-        headers=_auth_headers(),
-        json={"model": settings.OLLAMA_EMBED_MODEL, "prompt": text},
-        timeout=60,
-    )
-    r.raise_for_status()
-    return r.json()["embedding"]
+# def ollama_embed(text: str) -> list[float]:
+#     """실제 임베딩 담당"""
+#     url = f"{settings.OLLAMA_BASE_URL}/api/embed"
+#     payload = {
+#         "model": settings.OLLAMA_EMBED_MODEL,  
+#         "input": text,                         
+#     }
+#     r = requests.post(
+#         url,
+#         headers=_auth_headers(),
+#         json=payload,
+#         timeout=60,
+#     )
+#     r.raise_for_status()
+#     data = r.json()
+
+#     # /api/embed 응답은 보통 embeddings 배열 형태로 옴 (input 1개면 첫 번째 벡터 사용)
+#     # 다양한 형태 방어적으로 처리
+#     if "embeddings" in data and data["embeddings"]:
+#         return data["embeddings"][0]
+#     if "embedding" in data:
+#         return data["embedding"]
+
+#     raise ValueError(f"Unexpected embed response: {data}")
 
 def ollama_chat(prompt: str) -> str:
     url = f"{settings.OLLAMA_BASE_URL}/api/generate"

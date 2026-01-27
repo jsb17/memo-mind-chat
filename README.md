@@ -94,7 +94,7 @@ memo-mind-chat/
         ├── data/
             ├── chats/        # 채팅방별 대화 이력(JSON)
             ├── instructions/ # 채팅방별 지침/프로필(JSON)
-            └── uploads/      # 업로드된 원본 메모 파일
+            └── uploads/      # 업로드된 원본 메모 파일 목록
         ├── .env.example      # 환경변수 파일 예시
         └── requirements.txt  # 백엔드에서 필요한 Python 패키지 목록
     ├── frontend/ 

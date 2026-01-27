@@ -23,7 +23,8 @@ class Settings(BaseSettings):
 
     # 사용할 모델 이름
     OLLAMA_CHAT_MODEL: str = "ministral-3:14b"
-    OLLAMA_EMBED_MODEL: str = "nomic-embed-text"
+    # OLLAMA_EMBED_MODEL: str = "nomic-embed-text"
+    HF_EMBED_MODEL: str = "intfloat/multilingual-e5-small"
 
     # ======================
     # Qdrant 설정

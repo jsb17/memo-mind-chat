@@ -1,5 +1,7 @@
 import os
 import uuid
+import time
+import zlib
 from fastapi import FastAPI, UploadFile, File
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,8 +11,9 @@ from qdrant_client.http.models import PointStruct, Filter, FieldCondition, Match
 
 from .config import settings, get_chat_model, set_chat_model
 from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction
-from .llm_ollama import ollama_embed, ollama_chat, ollama_chat_stream, ollama_list_models
-from .vdb import get_client, ensure_collection, collection_name
+from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
+from .embeddings_hf import embed_text
+from .vdb import get_client, ensure_collection, COLLETION
 from .hybrid_search import bm25_rank
 
 
@@ -102,57 +105,94 @@ async def upload_file(file: UploadFile = File(...)):
 
 @app.post("/register")
 def register_memo(req: RegisterMemoReq):
-    """
-    업로드된 파일을 읽어 임베딩 후 Qdrant에 upsert
-    """
-    # 업로드 디렉토리에서 file_id로 파일 찾기
-    target = None
-    for name in os.listdir(settings.UPLOAD_DIR):
-        if name.startswith(req.file_id + "_"):
-            target = os.path.join(settings.UPLOAD_DIR, name)
-            break
-    if target is None:
-        return {"ok": False, "error": "file_id not found"}
+    t0 = time.time()
+    try:
+        print("[/register] start", req.file_id, req.user_id, flush=True)
 
-    text = read_text_file(target)
-    title = req.title or os.path.basename(target)
+        # 파일 찾기
+        target = None
+        for name in os.listdir(settings.UPLOAD_DIR):
+            if name.startswith(req.file_id + "_"):
+                target = os.path.join(settings.UPLOAD_DIR, name)
+                break
+        if target is None:
+            return {"ok": False, "error": "file_id not found"}
 
-    chunks = [c.strip() for c in text.split("\n\n") if c.strip()]
-    if not chunks:
-        return {"ok": False, "error": "empty document"}
+        print("[/register] read file:", target, flush=True)
+        text = read_text_file(target)
+        title = req.title or os.path.basename(target)
 
-    client = get_client()
-    cname = collection_name(req.user_id)
+        chunks = [c.strip() for c in text.split("\n\n") if c.strip()]
+        print(f"[/register] chunks={len(chunks)}", flush=True)
+        if not chunks:
+            return {"ok": False, "error": "empty document"}
 
-    # 첫 chunk로 벡터 길이 확인 후 컬렉션 생성(최초 1회)
-    first_emb = ollama_embed(chunks[0])
-    ensure_collection(req.user_id, vector_size=len(first_emb))
+        # 임베딩 모델/첫 임베딩
+        print("[/register] embedding first chunk...", flush=True)
+        first_emb = embed_text(chunks[0])
+        print(f"[/register] first_emb_dim={len(first_emb)}", flush=True)
 
-    points = []
-    memo_ids = []
+        # 컬렉션 생성/확인
+        print("[/register] ensure_collection...", flush=True)
+        ensure_collection(req.user_id, vector_size=len(first_emb))
 
-    # 첫 chunk 포함해서 모두 upsert
-    for i, chunk in enumerate(chunks):
-        emb = first_emb if i == 0 else ollama_embed(chunk)
-        memo_id = f"{req.file_id}_{i}"
+        client = get_client()
 
-        points.append(
-            PointStruct(
-                id=memo_id,  # 문자열 id 사용 가능
-                vector=emb,
-                payload={
-                    "text": chunk,
-                    "file_id": req.file_id,
-                    "title": title,
-                    "source_path": target,
-                    "chunk_index": i,
-                },
+        # ⚠️ 여기도 점검 필요: COLLETION 오타/값
+        cname = COLLETION
+        print("[/register] upsert to:", cname, flush=True)
+
+        points = []
+        memo_ids = []
+
+        # file_id를 기반으로 안정적인 정수 prefix 생성 (항상 동일하게)
+        base = zlib.crc32(req.file_id.encode("utf-8"))  # 0 ~ 2^32-1
+
+        for i, chunk in enumerate(chunks):
+            if i % 20 == 0:
+                print(f"[/register] embedding chunk {i}/{len(chunks)}", flush=True)
+            emb = first_emb if i == 0 else embed_text(chunk)
+            memo_id = f"{req.file_id}_{i}"
+            point_id = base * 100000 + i   # file당 최대 100000 chunk까지 안전(원하면 더 키워도 됨)
+            points.append(
+                PointStruct(
+                    id=point_id,
+                    vector=emb,
+                    payload={
+                        "text": chunk,
+                        "file_id": req.file_id,
+                        "title": title,
+                        "source_path": target,
+                        "chunk_index": i,
+                    },
+                )
             )
-        )
-        memo_ids.append(memo_id)
+            memo_ids.append(memo_id)
 
-    client.upsert(collection_name=cname, points=points)
-    return {"ok": True, "stored_chunks": len(memo_ids), "memo_ids": memo_ids}
+        print(f"[/register] upsert points={len(points)} ...", flush=True)
+        client.upsert(collection_name=cname, points=points)
+
+        print(f"[/register] done in {time.time()-t0:.2f}s", flush=True)
+        return {"ok": True, "stored_chunks": len(memo_ids), "memo_ids": memo_ids}
+
+    except Exception as e:
+        import traceback
+        print("[/register] ERROR:", repr(e), flush=True)
+        print(traceback.format_exc(), flush=True)
+
+        # qdrant-client UnexpectedResponse 상세
+        status = getattr(e, "status_code", None)
+        content = getattr(e, "content", None)
+        if content is not None:
+            try:
+                content = content.decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+
+        print("[/register] status_code:", status, flush=True)
+        print("[/register] content:", content, flush=True)
+
+        return {"ok": False, "error": repr(e), "status_code": status, "content": content}
 
 @app.post("/delete_memo")
 def delete_memo(req: DeleteMemoReq):
@@ -160,7 +200,7 @@ def delete_memo(req: DeleteMemoReq):
     Qdrant point 삭제
     """
     client = get_client()
-    cname = collection_name(req.user_id)
+    cname = COLLETION
 
     client.delete(collection_name=cname, points_selector=[req.memo_id])
     return {"ok": True}
@@ -172,8 +212,7 @@ def list_memos(user_id: str, limit: int = 50):
     - 실서비스면 SQLite 메타DB로 '파일 단위' 목록을 별도로 관리 추천
     """
     client = get_client()
-    cname = collection_name(user_id)
-
+    cname = COLLETION
     # 컬렉션이 없으면 빈 목록
     existing = [c.name for c in client.get_collections().collections]
     if cname not in existing:
@@ -210,7 +249,7 @@ def chat(req: ChatReq):
     5) 대화 이력 JSON 누적 저장
     """
     client = get_client()
-    cname = collection_name(req.user_id)
+    cname = COLLETION
 
     # 컬렉션 없으면 검색 결과 없이 진행
     existing = [c.name for c in client.get_collections().collections]
@@ -218,7 +257,7 @@ def chat(req: ChatReq):
 
     docs = []
     if has_col:
-        q_emb = ollama_embed(req.message)
+        q_emb = embed_text(req.message)
 
         # 넉넉히 후보를 뽑아서 BM25로 재정렬
         candidates = client.search(
@@ -259,14 +298,14 @@ def chat_stream(req: ChatReq):
     - 프론트는 수신 chunk를 그대로 화면에 이어붙임
     """
     client = get_client()
-    cname = collection_name(req.user_id)
+    cname = COLLETION
 
     existing = [c.name for c in client.get_collections().collections]
     has_col = cname in existing
 
     docs = []
     if has_col:
-        q_emb = ollama_embed(req.message)
+        q_emb = embed_text(req.message)
         candidates = client.search(
             collection_name=cname,
             query_vector=q_emb,
@@ -325,3 +364,8 @@ def select_model(req: SelectModelReq):
 
     set_chat_model(req.model)
     return {"ok": True, "current": get_chat_model()}
+
+@app.get("/embed/models")
+def list_embed_models():
+    # ✅ 프론트에서 드롭다운/토글로 사용
+    return {"models": HF_EMBED_MODELS, "default": DEFAULT_EMBED_MODEL}
