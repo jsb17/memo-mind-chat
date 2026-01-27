@@ -7,11 +7,12 @@ from pydantic import BaseModel
 
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
 
-from .config import settings
+from .config import settings, get_chat_model, set_chat_model
 from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction
-from .llm_ollama import ollama_embed, ollama_chat, ollama_chat_stream
+from .llm_ollama import ollama_embed, ollama_chat, ollama_chat_stream, ollama_list_models
 from .vdb import get_client, ensure_collection, collection_name
 from .hybrid_search import bm25_rank
+
 
 app = FastAPI(title="Personal Memo RAG Chatbot")
 # ✅ CORS 허용 (프론트 개발서버에서 호출 가능하게)
@@ -44,6 +45,9 @@ class ChatReq(BaseModel):
     chat_id: str
     message: str
     top_k: int = 5
+
+class SelectModelReq(BaseModel):
+    model: str
 
 # -----------------------
 # 유틸
@@ -298,3 +302,26 @@ def chat_stream(req: ChatReq):
       append_chat(req.chat_id, "assistant", full)
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
+
+@app.get("/models")
+def get_models():
+    """
+    프론트 드롭다운에 뿌릴 모델 목록 + 현재 선택된 모델
+    """
+    available = ollama_list_models()
+    return {
+        "current": get_chat_model(),
+        "available": available,
+    }
+
+@app.post("/models/select")
+def select_model(req: SelectModelReq):
+    """
+    선택된 모델을 서버 런타임에 반영 (메모리)
+    """
+    available = ollama_list_models()
+    if req.model not in available:
+        return {"ok": False, "error": "model not available", "available": available, "current": get_chat_model()}
+
+    set_chat_model(req.model)
+    return {"ok": True, "current": get_chat_model()}

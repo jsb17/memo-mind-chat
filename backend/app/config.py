@@ -1,5 +1,6 @@
 import os
 from pydantic_settings import BaseSettings
+from threading import Lock
 
 
 class Settings(BaseSettings):
@@ -55,3 +56,16 @@ class Settings(BaseSettings):
 
 # 설정 인스턴스 (전역에서 import 해서 사용)
 settings = Settings()
+
+# 런타임 모델 상태 추가
+_model_lock = Lock()
+_current_chat_model = settings.OLLAMA_CHAT_MODEL  # ✅ 최초는 config.py에 있는 모델명
+
+def get_chat_model() -> str:
+    with _model_lock:
+        return _current_chat_model
+
+def set_chat_model(model_name: str) -> None:
+    global _current_chat_model
+    with _model_lock:
+        _current_chat_model = model_name

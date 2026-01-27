@@ -55,3 +55,17 @@ export async function chatStream(payload, onDelta) {
     onDelta(chunk);
   }
 }
+
+export async function getModels() {
+  const res = await fetch(`${BASE}/models`);
+  return res.json();
+}
+
+export async function selectModel(model) {
+  const res = await fetch(`${BASE}/models/select`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  });
+  return res.json();
+}
