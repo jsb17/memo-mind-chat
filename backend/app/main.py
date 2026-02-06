@@ -11,12 +11,13 @@ from pydantic import BaseModel
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
 
 from .config import settings, get_chat_model, set_chat_model
-from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction, register_user
+from .storage import ensure_dirs, append_chat, load_chat_history, register_user
 from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
 from .embeddings_hf import embed_text
 from .vdb import get_client, ensure_collection, COLLETION
 from .hybrid_search import bm25_rank
 from .doc_preprocessing import preprocess_document
+from .prompt import build_prompt
 
 
 app = FastAPI(title="Personal Memo RAG Chatbot")
@@ -60,42 +61,6 @@ class ChatReq(BaseModel):
 
 class SelectModelReq(BaseModel):
     model: str
-
-# -----------------------
-# 유틸
-# -----------------------
-def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recent_turns: list[dict]) -> str:
-    instr = load_instruction(chat_id)
-    system = instr.get("system", "")
-    profile = instr.get("profile", {})
-
-    recent = recent_turns[-5:] if len(recent_turns) > 5 else recent_turns
-    convo_text = ""
-    for t in recent:
-        convo_text += f"{t['role'].upper()}: {t['content']}\n"
-
-    ctx = "\n\n".join([f"- {c}" for c in retrieved_chunks])
-
-    prompt = f"""[SYSTEM]
-{system}
-
-[PROFILE(JSON)]
-{profile}
-
-[RECENT_CONVERSATION]
-{convo_text}
-
-[RETRIEVED_MEMOS]
-{ctx}
-
-[USER]
-{user_msg}
-
-[INSTRUCTION]
-- 위 메모/대화 문맥을 참고해서 한국어로 쉽게 설명해줘.
-- 모르면 모른다고 말하고, 어떤 정보가 더 필요한지 한 줄로 알려줘.
-"""
-    return prompt
 
 # -----------------------
 # API
