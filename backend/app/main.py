@@ -15,6 +15,7 @@ from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
 from .embeddings_hf import embed_text
 from .vdb import get_client, ensure_collection, COLLETION
 from .hybrid_search import bm25_rank
+from .doc_preprocessing import preprocess_document
 
 
 app = FastAPI(title="Personal Memo RAG Chatbot")
@@ -55,10 +56,6 @@ class SelectModelReq(BaseModel):
 # -----------------------
 # 유틸
 # -----------------------
-def read_text_file(path: str) -> str:
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        return f.read()
-
 def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recent_turns: list[dict]) -> str:
     instr = load_instruction(chat_id)
     system = instr.get("system", "")
@@ -110,7 +107,8 @@ def register_memo(req: RegisterMemoReq):
         print("[/register] start", req.file_id, req.user_id, flush=True)
 
         # 파일 찾기
-        target = None
+        target = None # 파일 경로
+        title = req.title or os.path.basename(target) # 파일 제목
         for name in os.listdir(settings.UPLOAD_DIR):
             if name.startswith(req.file_id + "_"):
                 target = os.path.join(settings.UPLOAD_DIR, name)
@@ -118,12 +116,10 @@ def register_memo(req: RegisterMemoReq):
         if target is None:
             return {"ok": False, "error": "file_id not found"}
 
-        print("[/register] read file:", target, flush=True)
-        text = read_text_file(target)
-        title = req.title or os.path.basename(target)
-
-        chunks = [c.strip() for c in text.split("\n\n") if c.strip()]
+        # 문서 로드 -> 청크 분리(토큰 수 기준)
+        chunks = preprocess_document(file_path=target)
         print(f"[/register] chunks={len(chunks)}", flush=True)
+        print(f"[/register] 예시 청크: \n{chunks[0][:30]}, \n{chunks[-1][:30]}", flush=True)
         if not chunks:
             return {"ok": False, "error": "empty document"}
 
