@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = os.path.join(DATA_DIR, "uploads")
     CHAT_DIR: str = os.path.join(DATA_DIR, "chats")
     INSTR_DIR: str = os.path.join(DATA_DIR, "instructions")
+    USERS_DIR: str = os.path.join(DATA_DIR, "users")
 
     class Config:
         # FastAPI 실행 시 backend/.env 파일 자동 로드

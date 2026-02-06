@@ -2,7 +2,8 @@ import os
 import uuid
 import time
 import zlib
-from fastapi import FastAPI, UploadFile, File
+import json
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
 
 from .config import settings, get_chat_model, set_chat_model
-from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction
+from .storage import ensure_dirs, append_chat, load_chat_history, load_instruction, register_user
 from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
 from .embeddings_hf import embed_text
 from .vdb import get_client, ensure_collection, COLLETION
@@ -35,7 +36,14 @@ ensure_dirs()
 # -----------------------
 # 요청/응답 스키마
 # -----------------------
-class RegisterMemoReq(BaseModel):
+class UserRegisterReq(BaseModel): # 사용자 등록 요청
+    user_id: str
+
+class UserRegisterRes(BaseModel):
+    status: str
+    user_id: str
+
+class RegisterMemoReq(BaseModel): # 사용자 등록 결과
     user_id: str
     file_id: str
     title: str | None = None
@@ -92,6 +100,28 @@ def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recen
 # -----------------------
 # API
 # -----------------------
+@app.post("/user/register", response_model=UserRegisterRes)
+def user_register(req: UserRegisterReq):
+    # ✅ 여기서 "등록"이란: user_id를 시스템에서 쓸 수 있게 보장해주는 단계
+    # 예: 서버 디스크에 사용자 폴더 생성, DB에 유저 레코드 생성 등
+
+    user_id = req.user_id.strip()
+    if not user_id:
+        raise HTTPException(
+            status_code=400,
+            detail="user_id는 빈 값일 수 없습니다."
+        )
+
+    # TODO: 실제 등록 로직(폴더 생성/DB upsert 등)
+    result = register_user(user_id)
+    if result:
+        return {"status": "ok", "user_id": user_id}
+    else: 
+        raise HTTPException(
+            status_code=409,
+            detail=f"중복 ID가 존재합니다."
+        )
+        
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...)):
     file_id = str(uuid.uuid4())

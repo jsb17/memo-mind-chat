@@ -1,13 +1,14 @@
 import json
 import os
+from pathlib import Path
 from datetime import datetime
 from .config import settings
 
 def ensure_dirs():
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    # os.makedirs(settings.CHROMA_DIR, exist_ok=True)
     os.makedirs(settings.CHAT_DIR, exist_ok=True)
     os.makedirs(settings.INSTR_DIR, exist_ok=True)
+    os.makedirs(settings.USERS_DIR, exist_ok=True)
 
 def chat_path(chat_id: str) -> str:
     return os.path.join(settings.CHAT_DIR, f"{chat_id}.json")
@@ -44,3 +45,43 @@ def load_instruction(chat_id: str) -> dict:
         return {"system": "", "profile": {}}
     with open(p, "r", encoding="utf-8") as f:
         return json.load(f)
+
+def load_users() -> list[dict]:
+    """
+    users.json 파일을 읽어서 사용자 리스트 반환
+    파일이 없으면 새로 생성하고 빈 리스트 반환
+    """
+    USERS_FILE = Path(os.path.join(settings.USERS_DIR, "users.json"))
+    if not USERS_FILE.exists():
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            json.dump([], f, ensure_ascii=False, indent=2)
+        return []
+
+    with open(USERS_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def save_users(users: list[dict]) -> None:
+    """
+    사용자 리스트를 users.json에 저장
+    """
+    USERS_FILE = Path(os.path.join(settings.USERS_DIR, "users.json"))
+    with open(USERS_FILE, "w", encoding="utf-8") as f:
+        json.dump(users, f, ensure_ascii=False, indent=2)
+
+def register_user(user_id: str) -> bool:
+    """
+    사용자 ID를 users.json에 등록
+    - 등록 완료 시 True, 실패 시 False 반환
+    """
+    users = load_users()
+    print(f"[/register_user] load_users({len(users)}명): {users}")
+
+    # 중복 체크
+    if any(u["user"] == user_id for u in users):
+        print("⛔ 이미 존재하는 사용자입니다.")
+        return False
+    else:
+        users.append({"user": user_id})
+        save_users(users)
+        print(f"[/register_user] save_users: '{user_id}' 등록 완료")
+        return True
