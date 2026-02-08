@@ -1,4 +1,3 @@
-// frontend/src/App.jsx
 import { useEffect, useMemo, useState } from "react";
 import LeftSidebar from "./components/LeftSidebar";
 import LeftDrawer from "./components/LeftDrawer";
@@ -17,14 +16,12 @@ export default function App() {
   const [chatId] = useState("room1");
 
   // ===== theme =====
-  const [themeOpen, setThemeOpen] = useState(false);
   const [themeId, setThemeId] = useState(() => localStorage.getItem("theme_id") || "strawberry");
   const theme = useMemo(() => THEMES[themeId] || THEMES.strawberry, [themeId]);
 
   const changeTheme = (id) => {
     setThemeId(id);
     localStorage.setItem("theme_id", id);
-    setThemeOpen(false);
   };
 
   // ===== left drawer =====
@@ -38,6 +35,17 @@ export default function App() {
 
   // ===== profile menu =====
   const [profileOpen, setProfileOpen] = useState(false);
+
+  // ===== settings panel =====
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // ===== toast =====
+  const [toast, setToast] = useState({ open: false, msg: "" });
+  const popToast = (msg) => {
+    setToast({ open: true, msg });
+    window.clearTimeout(popToast._t);
+    popToast._t = window.setTimeout(() => setToast({ open: false, msg: "" }), 1100);
+  };
 
   // ===== add user/register =====
   const [showAddUser, setShowAddUser] = useState(false);
@@ -65,6 +73,7 @@ export default function App() {
         color: theme.text,
         fontFamily:
           'system-ui, -apple-system, Segoe UI, Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif',
+        position: "relative",
       },
       shell: {
         height: "100%",
@@ -74,7 +83,12 @@ export default function App() {
         boxSizing: "border-box",
         alignItems: "stretch",
       },
-      leftRail: { display: "flex", gap: 16, alignItems: "stretch" },
+      leftRail: {
+        display: "flex",
+        gap: 16,
+        alignItems: "stretch",
+        position: "relative",
+      },
       mainCard: {
         flex: 1,
         minWidth: 0,
@@ -105,13 +119,37 @@ export default function App() {
       },
       title: { fontSize: 20, fontWeight: 800 },
       rightHeader: { display: "flex", alignItems: "center", gap: 12 },
+
+      toastWrap: {
+        position: "fixed",
+        top: 18,
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 120,
+      },
+      toast: {
+        minWidth: 360,
+        maxWidth: 520,
+        // minHeight: 72,
+        // padding: "12px 20px",
+        height: 44,
+        borderRadius: 16,
+        background: theme.surface,
+        border: `1px solid ${theme.border}`,
+        boxShadow: "0 10px 30px rgba(17,24,39,0.10)",
+        display: "grid",
+        placeItems: "center",
+        fontSize: 13.5,
+        fontWeight: 900,
+        color: theme.text,
+      },
     };
   }, [theme]);
 
   const closeAllPopovers = () => {
     setModelOpen(false);
     setProfileOpen(false);
-    setThemeOpen(false);
+    setSettingsOpen(false);
     setShowAddUser(false);
     setRegisterError("");
   };
@@ -181,12 +219,19 @@ export default function App() {
     setRegisterError("");
   };
 
-  const overlayOn = modelOpen || profileOpen || themeOpen;
+  const overlayOn = modelOpen || profileOpen || settingsOpen;
 
   return (
     <ThemeContext.Provider value={{ themeId, theme, setThemeId: changeTheme }}>
       <div style={styles.page}>
         <ClickCatcher show={overlayOn} onClick={closeAllPopovers} />
+
+        {/* Toast */}
+        {toast.open && (
+          <div style={styles.toastWrap}>
+            <div style={styles.toast}>{toast.msg}</div>
+          </div>
+        )}
 
         <div style={styles.shell}>
           {/* LEFT: sidebar + drawer */}
@@ -196,7 +241,7 @@ export default function App() {
               onClickProfile={() => {
                 setProfileOpen((v) => !v);
                 setModelOpen(false);
-                setThemeOpen(false);
+                setSettingsOpen(false);
               }}
               onClickMemos={() => {
                 closeAllPopovers();
@@ -206,15 +251,24 @@ export default function App() {
                 closeAllPopovers();
                 toggleDrawerBy("chats");
               }}
-              themeOpen={themeOpen}
-              onToggleTheme={() => {
-                setThemeOpen((v) => !v);
+              onClickSettings={() => {
+                setSettingsOpen((v) => !v);
                 setModelOpen(false);
                 setProfileOpen(false);
               }}
+              settingsActive={settingsOpen}
+              settingsOpen={settingsOpen}
               themeId={themeId}
               themes={THEME_LIST}
-              onSelectTheme={changeTheme}
+              onSelectTheme={(id) => {
+                changeTheme(id);
+                popToast(`테마: ${THEMES[id]?.name || id}`);
+              }}
+              onHelp={() => popToast("도움말 열기 (TODO)")}
+              onBugReport={() => popToast("버그 신고 열기 (TODO)")}
+              supportEmail="support@memomind.chat"
+              versionLabel="v1.0.0 · Build 001"
+              onToast={popToast}
             />
 
             {drawerOpen && <LeftDrawer tab={drawerTab} onChangeTab={setDrawerTab} />}
@@ -236,7 +290,7 @@ export default function App() {
                   onToggle={() => {
                     setModelOpen((v) => !v);
                     setProfileOpen(false);
-                    setThemeOpen(false);
+                    setSettingsOpen(false);
                   }}
                   onSelect={onSelectModel}
                 />

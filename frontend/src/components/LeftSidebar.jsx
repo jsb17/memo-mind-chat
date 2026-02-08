@@ -1,20 +1,28 @@
-// frontend/src/components/LeftSidebar.jsx
 import { useTheme } from "../theme/ThemeContext";
+import SettingsPanel from "./SettingsPanel";
 
 export default function LeftSidebar({
   userId,
   onClickProfile,
   onClickMemos,
   onClickChats,
-  themeOpen,
-  onToggleTheme,
+  onClickSettings,
+  settingsActive,
+
+  // ✅ settings panel props
+  settingsOpen,
   themeId,
   themes,
   onSelectTheme,
+  onHelp,
+  onBugReport,
+  supportEmail,
+  versionLabel,
+  onToast,
 }) {
   const { theme } = useTheme();
 
-  const pillBtn = {
+  const iconSlot = (activeBg) => ({
     width: 52,
     height: 44,
     borderRadius: 16,
@@ -22,9 +30,10 @@ export default function LeftSidebar({
     placeItems: "center",
     cursor: "pointer",
     userSelect: "none",
-  };
+    background: activeBg || "transparent",
+  });
 
-  const iconCircle = (fill, opacity = 1) => ({
+  const circleIcon = (fill, opacity = 1) => ({
     width: 28,
     height: 28,
     borderRadius: "50%",
@@ -53,7 +62,7 @@ export default function LeftSidebar({
         position: "relative",
       }}
     >
-      {/* profile */}
+      {/* Profile */}
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
         <div
           onClick={onClickProfile}
@@ -117,99 +126,55 @@ export default function LeftSidebar({
         <div style={{ fontSize: 10.5, color: theme.muted }}>Profile</div>
       </div>
 
-      {/* memos */}
+      {/* Memos */}
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-        <div onClick={onClickMemos} style={pillBtn} title="Memos">
-          <div style={iconCircle(theme.primary, 1)}>📝</div>
+        <div onClick={onClickMemos} style={iconSlot(`${theme.primary}1A`)} title="Memos">
+          <div style={circleIcon(theme.primary, 1)}>📝</div>
         </div>
         <div style={{ fontSize: 10.5, color: theme.muted }}>Memos</div>
       </div>
 
-      {/* chats */}
+      {/* Chats */}
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-        <div onClick={onClickChats} style={pillBtn} title="Chats">
-          <div style={iconCircle(theme.primary, 0.85)}>💬</div>
+        <div onClick={onClickChats} style={iconSlot(`${theme.accent}1F`)} title="Chats">
+          <div style={circleIcon(theme.primary, 0.85)}>💬</div>
         </div>
         <div style={{ fontSize: 10.5, color: theme.muted }}>Chats</div>
       </div>
 
       <div style={{ flex: 1 }} />
 
-      {/* ✅ THEME 버튼 (사이드바 맨 아래) */}
-      <div style={{ position: "relative", width: "100%", display: "grid", placeItems: "center" }}>
+      {/* ✅ Settings (맨 아래) + Panel Anchor */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 6,
+          position: "relative", // ⭐ 패널 기준점
+        }}
+      >
         <div
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={onToggleTheme}
-          title="Theme"
-          style={{
-            width: 52,
-            height: 44,
-            borderRadius: 16,
-            border: `1px solid ${theme.border}`,
-            background: theme.bg,
-            display: "grid",
-            placeItems: "center",
-            cursor: "pointer",
-            userSelect: "none",
-          }}
+          onClick={onClickSettings}
+          style={iconSlot(settingsActive ? `${theme.primary}24` : "transparent")}
+          title="Settings"
         >
-          🎨
+          <div style={circleIcon(theme.primary, 1)}>⚙️</div>
         </div>
-        <div style={{ fontSize: 10.5, color: theme.muted, marginTop: 6 }}>Theme</div>
+        <div style={{ fontSize: 10.5, color: theme.muted }}>Settings</div>
 
-        {/* ✅ 테마 목록 드롭다운 */}
-        {themeOpen && (
-          <div
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{
-              position: "absolute",
-              left: 76,
-              bottom: 0,
-              width: 190,
-              borderRadius: 14,
-              background: theme.surface,
-              border: `1px solid ${theme.border}`,
-              boxShadow: "0 10px 30px rgba(17,24,39,0.10)",
-              padding: 8,
-              zIndex: 80,
-            }}
-          >
-            {themes.map((t) => {
-              const active = t.id === themeId;
-              return (
-                <div
-                  key={t.id}
-                  onClick={() => onSelectTheme(t.id)}
-                  style={{
-                    height: 34,
-                    borderRadius: 12,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "0 10px",
-                    cursor: "pointer",
-                    background: active ? `${t.primary}1A` : "transparent",
-                    fontWeight: active ? 900 : 800,
-                    color: theme.text,
-                    fontSize: 12.5,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: 999,
-                      background: t.primary,
-                      border: `1px solid ${t.border}`,
-                    }}
-                  />
-                  {t.name}
-                  {active && <span style={{ marginLeft: "auto" }}>✓</span>}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {/* ✅ 패널을 톱니바퀴 "바로 옆"에 띄움 */}
+        <SettingsPanel
+          open={settingsOpen}
+          themeId={themeId}
+          themes={themes}
+          onSelectTheme={onSelectTheme}
+          onHelp={onHelp}
+          onBugReport={onBugReport}
+          supportEmail={supportEmail}
+          versionLabel={versionLabel}
+          onToast={onToast}
+        />
       </div>
 
       <div style={{ fontSize: 11, color: "#9CA3AF" }} title={`user: ${userId}`}>
