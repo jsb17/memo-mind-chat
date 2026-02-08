@@ -77,11 +77,30 @@ def register_user(user_id: str) -> bool:
     print(f"[/register_user] load_users({len(users)}명): {users}")
 
     # 중복 체크
-    if any(u["user"] == user_id for u in users):
+    if any(u["user_id"] == user_id for u in users):
         print("⛔ 이미 존재하는 사용자입니다.")
         return False
     else:
-        users.append({"user": user_id})
+        users.append({
+            "user_id": user_id,
+            "num_uploaded": 0
+        })
         save_users(users)
         print(f"[/register_user] save_users: '{user_id}' 등록 완료")
         return True
+
+def increase_num_uploaded(user_id: str) -> int:
+    """
+    특정 사용자의 num_uploaded(업로드한 메모 개수)를 1 증가
+    """
+    users = load_users()
+    num_uploaded = 0
+
+    for user in users:
+        if user["user_id"] == user_id:
+            user["num_uploaded"] += 1 
+            num_uploaded = user["num_uploaded"]
+            break
+
+    save_users(users)
+    return num_uploaded

@@ -30,7 +30,7 @@ def ensure_collection(user_id: str, vector_size: int):
             vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
         )
         # payload index 생성
-        for field in ["user_id", "doc_id", "memo_id", "source", "text", "created_at"]:
+        for field in ["user_id", "file_id", "file_title", "file_path", "chunk_idx", "text", "created_at"]:
             client.create_payload_index(
                 collection_name=name,
                 field_name=field,

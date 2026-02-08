@@ -1,6 +1,7 @@
 import os
 from pydantic_settings import BaseSettings
 from threading import Lock
+from typing import Optional
 
 
 class Settings(BaseSettings):
@@ -46,6 +47,12 @@ class Settings(BaseSettings):
     CHAT_DIR: str = os.path.join(DATA_DIR, "chats")
     INSTR_DIR: str = os.path.join(DATA_DIR, "instructions")
     USERS_DIR: str = os.path.join(DATA_DIR, "users")
+
+    # ======================
+    # 현재 접속한 사용자 ID
+    # ======================
+
+    CURRENT_USER_ID: Optional[str] = None
 
     class Config:
         # FastAPI 실행 시 backend/.env 파일 자동 로드

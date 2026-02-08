@@ -3,6 +3,8 @@ import uuid
 import time
 import zlib
 import json
+import datetime
+from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +13,7 @@ from pydantic import BaseModel
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
 
 from .config import settings, get_chat_model, set_chat_model
-from .storage import ensure_dirs, append_chat, load_chat_history, register_user
+from .storage import ensure_dirs, append_chat, load_chat_history, register_user, increase_num_uploaded
 from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
 from .embeddings_hf import embed_text
 from .vdb import get_client, ensure_collection, COLLETION
@@ -34,24 +36,27 @@ app.add_middleware(
 )
 ensure_dirs()
 
+settings.CURRENT_USER_ID = 'sebbang'
+print(f'⛔ {settings.CURRENT_USER_ID}')
+
 # -----------------------
 # 요청/응답 스키마
 # -----------------------
 class UserRegisterReq(BaseModel): # 사용자 등록 요청
     user_id: str
 
-class UserRegisterRes(BaseModel):
+class UserRegisterRes(BaseModel): # 사용자 등록 결과
     status: str
     user_id: str
 
-class RegisterMemoReq(BaseModel): # 사용자 등록 결과
+class RegisterMemoReq(BaseModel): 
     user_id: str
     file_id: str
     title: str | None = None
 
 class DeleteMemoReq(BaseModel):
     user_id: str
-    memo_id: str  # point id (= "{file_id}_{chunk_index}")
+    file_id: str  # point id (= "{file_id}_{chunk_index}")
 
 class ChatReq(BaseModel):
     user_id: str
@@ -89,8 +94,11 @@ def user_register(req: UserRegisterReq):
         
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...)):
-    file_id = str(uuid.uuid4())
-    save_path = os.path.join(settings.UPLOAD_DIR, f"{file_id}_{file.filename}")
+    user_id = settings.CURRENT_USER_ID
+    num_uploaded = increase_num_uploaded(user_id)
+    file_id = f"{user_id}_{num_uploaded}_{file.filename}"
+
+    save_path = os.path.join(settings.UPLOAD_DIR, file_id)
     with open(save_path, "wb") as f:
         f.write(await file.read())
     return {"file_id": file_id, "filename": file.filename, "path": save_path}
@@ -99,20 +107,21 @@ async def upload_file(file: UploadFile = File(...)):
 def register_memo(req: RegisterMemoReq):
     t0 = time.time()
     try:
-        print("[/register] start", req.file_id, req.user_id, flush=True)
+        print("[/register] start", req.file_id, req.user_id, req.title, flush=True)
 
         # 파일 찾기
-        target = None # 파일 경로
-        title = req.title or os.path.basename(target) # 파일 제목
-        for name in os.listdir(settings.UPLOAD_DIR):
-            if name.startswith(req.file_id + "_"):
-                target = os.path.join(settings.UPLOAD_DIR, name)
-                break
-        if target is None:
+        # target = None # 파일 경로
+        file_path = os.path.join(settings.UPLOAD_DIR, req.file_id)
+        title = req.title or os.path.basename(file_path) # 파일 제목
+        # for name in os.listdir(settings.UPLOAD_DIR):
+        #     if name.startswith(req.file_id + "_"):
+        #         target = os.path.join(settings.UPLOAD_DIR, name)
+        #         break
+        if not Path(file_path).exists():
             return {"ok": False, "error": "file_id not found"}
 
         # 문서 로드 -> 청크 분리(토큰 수 기준)
-        chunks = preprocess_document(file_path=target)
+        chunks = preprocess_document(file_path=file_path)
         print(f"[/register] chunks={len(chunks)}", flush=True)
         print(f"[/register] 예시 청크: \n{chunks[0][:30]}, \n{chunks[-1][:30]}", flush=True)
         if not chunks:
@@ -150,11 +159,13 @@ def register_memo(req: RegisterMemoReq):
                     id=point_id,
                     vector=emb,
                     payload={
-                        "text": chunk,
+                        "user_id": settings.CURRENT_USER_ID,
                         "file_id": req.file_id,
-                        "title": title,
-                        "source_path": target,
-                        "chunk_index": i,
+                        "file_title": title,
+                        "file_path": file_path,
+                        "chunk_idx": i,
+                        "text": chunk,
+                        "created_at": datetime.datetime.now(),
                     },
                 )
             )
