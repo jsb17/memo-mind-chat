@@ -1,80 +1,101 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chatStream } from "../api";
+import { useTheme } from "../theme/ThemeContext";
 
 export default function ChatPanel({ userId, chatId }) {
+  const { theme } = useTheme();
+
   const [msg, setMsg] = useState("");
   const [logs, setLogs] = useState([]);
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef(null);
 
+  // primary 투명 배경(연한색)
+  const userBg = useMemo(() => `${theme.primary}1A`, [theme.primary]);
+
   const styles = useMemo(
     () => ({
       wrap: { height: "100%", display: "flex", flexDirection: "column", minWidth: 0 },
+
+      // ✅ 배경 하얀색
       messages: { flex: 1, minHeight: 0, overflow: "auto", padding: 16, background: "#fff" },
+
       row: (role) => ({
         display: "flex",
         justifyContent: role === "user" ? "flex-end" : "flex-start",
         marginBottom: 10,
       }),
-      bubble: (role) => ({
-        maxWidth: "78%",
-        padding: "10px 12px",
-        borderRadius: 14,
-        border: "1px solid rgba(15, 23, 42, 0.10)",
-        background: role === "user" ? "rgba(59, 130, 246, 0.10)" : "rgba(15, 23, 42, 0.03)",
-        color: "#0f172a",
-        lineHeight: 1.5,
-        whiteSpace: "pre-wrap",
-      }),
+
+      // ✅ 말풍선 (user=연한 primary / assistant=흰 배경 + primary 테두리)
+      bubble: (role) => {
+        const isUser = role === "user";
+        return {
+          maxWidth: "78%",
+          padding: "10px 12px",
+          borderRadius: 14,
+          border: isUser ? `1px solid ${userBg}` : `1px solid ${theme.primary}`,
+          background: isUser ? userBg : "#FFFFFF",
+          color: theme.text,
+          lineHeight: 1.5,
+          whiteSpace: "pre-wrap",
+        };
+      },
+
       composer: {
-        borderTop: "1px solid rgba(15, 23, 42, 0.08)",
+        borderTop: `1px solid ${theme.border}`,
         padding: 12,
         display: "flex",
         gap: 10,
         alignItems: "center",
         background: "#ffffff",
       },
+
       input: {
         flex: 1,
         padding: "12px 12px",
         borderRadius: 14,
-        border: "1px solid rgba(15, 23, 42, 0.12)",
+        border: `1px solid ${theme.border}`,
         background: "#ffffff",
-        color: "#0f172a",
+        color: theme.text,
         outline: "none",
       },
+
+      // ✅ 전송 버튼: 진한 primary
       send: {
         padding: "12px 14px",
         borderRadius: 14,
-        border: "1px solid rgba(15, 23, 42, 0.12)",
-        background: "rgba(15, 23, 42, 0.03)",
-        color: "#0f172a",
+        border: `1px solid ${theme.primary}`,
+        background: theme.primary,
+        color: "#fff",
         fontWeight: 900,
-        cursor: "pointer",
-        opacity: busy ? 0.6 : 1,
+        cursor: busy ? "not-allowed" : "pointer",
         whiteSpace: "nowrap",
       },
-      helper: { fontSize: 12, color: "rgba(15, 23, 42, 0.65)", padding: "0 16px 10px" },
-      // ✅ 첫 화면 말풍선
+
+      helper: { fontSize: 12, color: theme.muted, padding: "0 16px 10px" },
+
+      // ✅ 첫 화면 안내: 배경/테두리 모두 하얀색
       emptyWrap: {
         flex: 1,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         padding: 16,
+        background: "#fff",
       },
       promptBubble: {
         maxWidth: 520,
         padding: "14px 14px",
         borderRadius: 16,
-        border: "1px solid rgba(15, 23, 42, 0.10)",
-        background: "rgba(15, 23, 42, 0.03)",
-        color: "#0f172a",
+        border: "1px solid #FFFFFF",
+        background: "#FFFFFF",
+        color: theme.text,
         lineHeight: 1.6,
+        boxShadow: "none",
       },
       promptTitle: { fontWeight: 900, marginBottom: 6 },
     }),
-    [busy]
+    [busy, theme, userBg]
   );
 
   useEffect(() => {
@@ -91,10 +112,8 @@ export default function ChatPanel({ userId, chatId }) {
     // 1) 유저 메시지 추가
     setLogs((prev) => [...prev, { role: "user", content }]);
 
-    // 2) 어시스턴트 스트리밍용 placeholder 추가 (빈 답변)
-    const assistantIndex = logs.length + 1; // user push 후 assistant 자리(대략). 안전하게는 아래처럼 업데이트로 처리
+    // 2) assistant placeholder
     let current = "";
-
     setLogs((prev) => [...prev, { role: "assistant", content: "" }]);
 
     try {
@@ -102,7 +121,6 @@ export default function ChatPanel({ userId, chatId }) {
         { user_id: userId, chat_id: chatId, message: content, top_k: 5 },
         (delta) => {
           current += delta;
-          // 마지막 assistant bubble을 계속 갱신
           setLogs((prev) => {
             const next = [...prev];
             for (let i = next.length - 1; i >= 0; i--) {
@@ -131,13 +149,14 @@ export default function ChatPanel({ userId, chatId }) {
     }
   };
 
-  // Enter=전송, Shift+Enter=줄바꿈
   const onKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       send();
     }
   };
+
+  const sendDisabled = busy || !msg.trim();
 
   return (
     <div style={styles.wrap}>
@@ -170,7 +189,15 @@ export default function ChatPanel({ userId, chatId }) {
           placeholder={busy ? "답변 생성 중..." : "질문을 입력하세요"}
           disabled={busy}
         />
-        <button style={styles.send} onClick={() => send()} disabled={busy || !msg.trim()}>
+        <button
+          style={{
+            ...styles.send,
+            opacity: sendDisabled ? 0.55 : 1,
+            cursor: sendDisabled ? "not-allowed" : styles.send.cursor,
+          }}
+          onClick={() => send()}
+          disabled={sendDisabled}
+        >
           {busy ? "생성 중" : "전송"}
         </button>
       </div>
