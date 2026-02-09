@@ -1,8 +1,8 @@
-// frontend/src/components/LeftDrawer.jsx
 import { useTheme } from "../theme/ThemeContext";
 
-export default function LeftDrawer({ tab, onChangeTab }) {
+export default function LeftDrawer({ tab, onChangeTab, userId, memos, chats, loading, onRequireLogin }) {
   const { theme } = useTheme();
+  const loggedIn = !!userId;
 
   const tabBtn = (active) => ({
     width: 92,
@@ -26,17 +26,38 @@ export default function LeftDrawer({ tab, onChangeTab }) {
     padding: 14,
   };
 
-  const chip = (bg) => ({
-    height: 20,
-    padding: "0 10px",
-    borderRadius: 999,
-    background: bg,
-    display: "inline-flex",
-    alignItems: "center",
-    fontSize: 11.5,
-    fontWeight: 700,
-    color: theme.text,
-  });
+  const itemCard = {
+    borderRadius: 18,
+    border: `1px solid ${theme.border}`,
+    background: theme.surface,
+    padding: 14,
+    cursor: "pointer",
+  };
+
+  const emptyGate = (
+    <div style={card}>
+      <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>⚠️ 로그인이 필요해요</div>
+      <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5, lineHeight: 1.5 }}>
+        {tab === "memos" ? "메모 목록을 보려면 로그인해줘." : "채팅 목록을 보려면 로그인해줘."}
+      </div>
+      <button
+        onClick={() => onRequireLogin?.()}
+        style={{
+          marginTop: 12,
+          height: 38,
+          borderRadius: 14,
+          border: `1px solid ${theme.primary}`,
+          background: theme.primary,
+          color: "#fff",
+          fontWeight: 900,
+          cursor: "pointer",
+          width: "100%",
+        }}
+      >
+        프로필에서 로그인하기
+      </button>
+    </div>
+  );
 
   return (
     <div
@@ -91,81 +112,52 @@ export default function LeftDrawer({ tab, onChangeTab }) {
         />
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
-        {tab === "memos" ? (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
+        {!loggedIn ? (
+          emptyGate
+        ) : loading ? (
+          <div style={card}>
+            <div style={{ color: theme.muted, fontSize: 12.5 }}>목록 불러오는 중...</div>
+          </div>
+        ) : tab === "memos" ? (
           <>
-            <div style={card}>
-              <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>📝 회의 아이디어</div>
-              <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
-                발표용 요약 포인트 정리
+            {memos?.length ? (
+              memos.map((m) => (
+                <div key={m.id ?? m.title} style={itemCard} title={m.title}>
+                  <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>📝 {m.title}</div>
+                  {m.subtitle ? (
+                    <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>{m.subtitle}</div>
+                  ) : null}
+                </div>
+              ))
+            ) : (
+              <div style={card}>
+                <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>메모가 없어요</div>
+                <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
+                  파일을 업로드/등록하면 여기에 표시돼요.
+                </div>
               </div>
-              <div style={{ marginTop: 10, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <span style={chip(`${theme.primary}29`)}>#work</span>
-                <span style={chip(`${theme.accent}2E`)}>#idea</span>
-              </div>
-            </div>
-
-            <div style={card}>
-              <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>📄 제품 기획</div>
-              <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
-                MVP 기능 리스트 업데이트
-              </div>
-              <div style={{ marginTop: 10, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <span style={chip(`${theme.primary}29`)}>#product</span>
-              </div>
-            </div>
-
-            <button
-              style={{
-                height: 44,
-                borderRadius: 18,
-                border: `1px solid ${theme.primary}`,
-                background: theme.primary,
-                color: "#fff",
-                fontWeight: 900,
-                cursor: "pointer",
-              }}
-              onClick={() => alert("TODO: Add Memo")}
-            >
-              + Add Memo
-            </button>
+            )}
           </>
         ) : (
           <>
-            <div style={card}>
-              <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>💬 데일리 스탠드업</div>
-              <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
-                마지막: “오늘 목표는…”
+            {chats?.length ? (
+              chats.map((c) => (
+                <div key={c.id ?? c.title} style={itemCard} title={c.title}>
+                  <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>💬 {c.title}</div>
+                  {c.subtitle ? (
+                    <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>{c.subtitle}</div>
+                  ) : null}
+                </div>
+              ))
+            ) : (
+              <div style={card}>
+                <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>채팅방이 없어요</div>
+                <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
+                  새 채팅을 만들면 여기에 표시돼요.
+                </div>
               </div>
-              <div style={{ marginTop: 10 }}>
-                <span style={chip(`${theme.primary}29`)}>#team</span>
-              </div>
-            </div>
-
-            <div style={card}>
-              <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>💬 아이디어 브레인</div>
-              <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
-                마지막: “이 기능 어때?”
-              </div>
-              <div style={{ marginTop: 10 }}>
-                <span style={chip(`${theme.accent}2E`)}>#idea</span>
-              </div>
-            </div>
-
-            <button
-              style={{
-                height: 44,
-                borderRadius: 18,
-                border: `1px solid ${theme.primary}`,
-                background: theme.primary,
-                color: "#fff",
-                fontWeight: 900,
-                cursor: "pointer",
-              }}
-              onClick={() => alert("TODO: New Chat")}
-            >
-              + New Chat
-            </button>
+            )}
           </>
         )}
       </div>

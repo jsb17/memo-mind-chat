@@ -9,7 +9,6 @@ export default function LeftSidebar({
   onClickSettings,
   settingsActive,
 
-  // ✅ settings panel props
   settingsOpen,
   themeId,
   themes,
@@ -21,6 +20,7 @@ export default function LeftSidebar({
   onToast,
 }) {
   const { theme } = useTheme();
+  const loggedIn = !!userId;
 
   const iconSlot = (activeBg) => ({
     width: 52,
@@ -66,7 +66,7 @@ export default function LeftSidebar({
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
         <div
           onClick={onClickProfile}
-          title="Profile"
+          title={loggedIn ? "Profile" : "로그인이 필요해요"}
           style={{
             width: 44,
             height: 44,
@@ -104,6 +104,8 @@ export default function LeftSidebar({
               opacity: 0.95,
             }}
           />
+
+          {/* ✅ 미로그인: 빨간 느낌표 뱃지 */}
           <div
             style={{
               position: "absolute",
@@ -112,17 +114,19 @@ export default function LeftSidebar({
               width: 16,
               height: 16,
               borderRadius: "50%",
-              background: theme.accent,
+              background: loggedIn ? theme.accent : "#EF4444",
               display: "grid",
               placeItems: "center",
-              color: theme.text,
-              fontSize: 9,
+              color: "#fff",
+              fontSize: 11,
               fontWeight: 900,
+              border: `1px solid ${theme.border}`,
             }}
           >
-            MMC
+            {loggedIn ? "MMC" : "!"}
           </div>
         </div>
+
         <div style={{ fontSize: 10.5, color: theme.muted }}>Profile</div>
       </div>
 
@@ -144,16 +148,8 @@ export default function LeftSidebar({
 
       <div style={{ flex: 1 }} />
 
-      {/* ✅ Settings (맨 아래) + Panel Anchor */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 6,
-          position: "relative", // ⭐ 패널 기준점
-        }}
-      >
+      {/* Settings */}
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, position: "relative" }}>
         <div
           onClick={onClickSettings}
           style={iconSlot(settingsActive ? `${theme.primary}24` : "transparent")}
@@ -163,7 +159,6 @@ export default function LeftSidebar({
         </div>
         <div style={{ fontSize: 10.5, color: theme.muted }}>Settings</div>
 
-        {/* ✅ 패널을 톱니바퀴 "바로 옆"에 띄움 */}
         <SettingsPanel
           open={settingsOpen}
           themeId={themeId}
@@ -177,8 +172,9 @@ export default function LeftSidebar({
         />
       </div>
 
-      <div style={{ fontSize: 11, color: "#9CA3AF" }} title={`user: ${userId}`}>
-        {String(userId).slice(0, 6)}
+      {/* ✅ 접속 사용자 표시: None */}
+      <div style={{ fontSize: 11, color: "#9CA3AF" }} title="현재 사용자">
+        {userId ?? "None"}
       </div>
     </div>
   );

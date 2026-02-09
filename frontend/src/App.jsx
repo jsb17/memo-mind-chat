@@ -5,14 +5,17 @@ import ChatPanel from "./components/ChatPanel";
 import ModelSelector from "./components/ModelSelector";
 import ProfileMenu from "./components/ProfileMenu";
 import ClickCatcher from "./components/ClickCatcher";
-import { getModels, selectModel, userRegister } from "./api";
+import { getModels, selectModel, userRegister, listMemos } from "./api";
 
 import { ThemeContext } from "./theme/ThemeContext";
 import { THEME_LIST, THEMES } from "./theme/themes";
 
 export default function App() {
-  // ===== user/chat =====
-  const [userId, setUserId] = useState(() => localStorage.getItem("user_id") || "demo");
+  // ✅ 처음 접속 시 미로그인 상태
+  const [userId, setUserId] = useState(() => {
+    const saved = localStorage.getItem("user_id");
+    return saved ? saved : null;
+  });
   const [chatId] = useState("room1");
 
   // ===== theme =====
@@ -28,6 +31,11 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState("memos");
 
+  // ✅ 로그인 사용자별로 로드되는 목록
+  const [memos, setMemos] = useState([]);
+  const [chats, setChats] = useState([]);
+  const [listLoading, setListLoading] = useState(false);
+
   // ===== model dropdown =====
   const [currentModel, setCurrentModel] = useState("");
   const [availableModels, setAvailableModels] = useState([]);
@@ -40,11 +48,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // ===== toast =====
-  const [toast, setToast] = useState({ open: false, msg: "" });
-  const popToast = (msg) => {
-    setToast({ open: true, msg });
+  const [toast, setToast] = useState({ open: false, title: "", desc: "" });
+  const popToast = (title, desc = "") => {
+    setToast({ open: true, title, desc });
     window.clearTimeout(popToast._t);
-    popToast._t = window.setTimeout(() => setToast({ open: false, msg: "" }), 1100);
+    popToast._t = window.setTimeout(() => setToast({ open: false, title: "", desc: "" }), 1600);
   };
 
   // ===== add user/register =====
@@ -53,8 +61,8 @@ export default function App() {
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState("");
 
-  // ===== switch user =====
-  const [switchUserId, setSwitchUserId] = useState("");
+  // ===== login input =====
+  const [loginUserId, setLoginUserId] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -63,6 +71,28 @@ export default function App() {
       setAvailableModels(res.available || []);
     })();
   }, []);
+
+  // ✅ 로그인(userId) 바뀔 때마다: 해당 사용자 메모/채팅 목록 로드
+  useEffect(() => {
+    (async () => {
+      if (!userId) {
+        setMemos([]);
+        setChats([]);
+        return;
+      }
+      try {
+        setListLoading(true);
+        const [mRes, cRes] = await Promise.all([listMemos(userId), listChats(userId)]);
+        setMemos(mRes?.items || []);
+        setChats(cRes?.items || []);
+      } catch (e) {
+        popToast("목록 로드 실패", "백엔드 상태/로그를 확인해줘");
+      } finally {
+        setListLoading(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   const styles = useMemo(() => {
     return {
@@ -83,12 +113,7 @@ export default function App() {
         boxSizing: "border-box",
         alignItems: "stretch",
       },
-      leftRail: {
-        display: "flex",
-        gap: 16,
-        alignItems: "stretch",
-        position: "relative",
-      },
+      leftRail: { display: "flex", gap: 16, alignItems: "stretch", position: "relative" },
       mainCard: {
         flex: 1,
         minWidth: 0,
@@ -119,7 +144,6 @@ export default function App() {
       },
       title: { fontSize: 20, fontWeight: 800 },
       rightHeader: { display: "flex", alignItems: "center", gap: 12 },
-
       toastWrap: {
         position: "fixed",
         top: 18,
@@ -128,21 +152,25 @@ export default function App() {
         zIndex: 120,
       },
       toast: {
-        minWidth: 360,
-        maxWidth: 520,
-        // minHeight: 72,
-        // padding: "12px 20px",
-        height: 44,
-        borderRadius: 16,
+        minWidth: 380,
+        maxWidth: 560,
+        minHeight: 78,
+        padding: "14px 20px",
+        borderRadius: 18,
         background: theme.surface,
         border: `1px solid ${theme.border}`,
-        boxShadow: "0 10px 30px rgba(17,24,39,0.10)",
-        display: "grid",
-        placeItems: "center",
-        fontSize: 13.5,
-        fontWeight: 900,
+        boxShadow: "0 12px 34px rgba(17,24,39,0.12)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        gap: 4,
         color: theme.text,
+        boxSizing: "border-box",
+        textAlign: "center",
       },
+      toastTitle: { fontSize: 14, fontWeight: 900 },
+      toastDesc: { fontSize: 12.5, fontWeight: 650, color: theme.muted, lineHeight: 1.4 },
     };
   }, [theme]);
 
@@ -166,7 +194,7 @@ export default function App() {
   const onSelectModel = async (m) => {
     const res = await selectModel(m);
     if (!res.ok) {
-      alert(`모델 변경 실패: ${res.error}`);
+      popToast("모델 변경 실패", res.error || "사용 가능한 모델 목록을 확인해줘");
       if (res.available) setAvailableModels(res.available);
       return;
     }
@@ -174,6 +202,7 @@ export default function App() {
     setModelOpen(false);
   };
 
+  // ✅ 신규 사용자 등록
   const onRegisterUser = async () => {
     const trimmed = newUserId.trim();
     if (!trimmed) {
@@ -190,8 +219,11 @@ export default function App() {
         throw new Error("⛔ 이미 중복된 사용자 ID가 존재합니다.");
       }
 
+      // ✅ 등록=로그인 처리
       setUserId(data.user_id);
       localStorage.setItem("user_id", data.user_id);
+
+      popToast("✅ 로그인 완료", `${data.user_id} 로 접속했어`);
 
       setNewUserId("");
       setShowAddUser(false);
@@ -203,20 +235,26 @@ export default function App() {
     }
   };
 
-  const onSwitchUser = () => {
-    const trimmed = switchUserId.trim();
+  // ✅ 로그인(기존 사용자 id로 접속)
+  const onLogin = () => {
+    const trimmed = loginUserId.trim();
     if (!trimmed) {
-      setRegisterError("변경할 사용자 ID를 입력해줘.");
+      popToast("로그인 필요", "사용자 ID를 입력해줘");
       return;
     }
-
     setUserId(trimmed);
     localStorage.setItem("user_id", trimmed);
-
-    setSwitchUserId("");
+    popToast("✅ 로그인 완료", `${trimmed} 로 접속했어`);
+    setLoginUserId("");
     setProfileOpen(false);
-    setShowAddUser(false);
-    setRegisterError("");
+  };
+
+  // ✅ 로그아웃
+  const onLogout = () => {
+    setUserId(null);
+    localStorage.removeItem("user_id");
+    popToast("로그아웃", "다시 로그인해줘");
+    setProfileOpen(false);
   };
 
   const overlayOn = modelOpen || profileOpen || settingsOpen;
@@ -229,7 +267,10 @@ export default function App() {
         {/* Toast */}
         {toast.open && (
           <div style={styles.toastWrap}>
-            <div style={styles.toast}>{toast.msg}</div>
+            <div style={styles.toast}>
+              <div style={styles.toastTitle}>{toast.title}</div>
+              {toast.desc ? <div style={styles.toastDesc}>{toast.desc}</div> : null}
+            </div>
           </div>
         )}
 
@@ -262,16 +303,26 @@ export default function App() {
               themes={THEME_LIST}
               onSelectTheme={(id) => {
                 changeTheme(id);
-                popToast(`테마: ${THEMES[id]?.name || id}`);
+                popToast("🎨 테마 변경", `${THEMES[id]?.name || id} 테마가 적용되었습니다`);
               }}
-              onHelp={() => popToast("도움말 열기 (TODO)")}
-              onBugReport={() => popToast("버그 신고 열기 (TODO)")}
+              onHelp={() => popToast("📘 도움말", "사용법/단축키/FAQ를 여는 기능은 TODO")}
+              onBugReport={() => popToast("🐞 버그 신고", "버그 신고 폼/모달 연결은 TODO")}
               supportEmail="support@memomind.chat"
               versionLabel="v1.0.0 · Build 001"
               onToast={popToast}
             />
 
-            {drawerOpen && <LeftDrawer tab={drawerTab} onChangeTab={setDrawerTab} />}
+            {drawerOpen && (
+              <LeftDrawer
+                tab={drawerTab}
+                onChangeTab={setDrawerTab}
+                userId={userId}
+                memos={memos}
+                chats={chats}
+                loading={listLoading}
+                onRequireLogin={() => popToast("로그인 필요", "⚠️ 프로필에서 로그인 먼저 해줘")}
+              />
+            )}
           </div>
 
           {/* MAIN CARD */}
@@ -299,23 +350,22 @@ export default function App() {
 
             <ProfileMenu
               open={profileOpen}
-              anchor="leftTop"
               userId={userId}
+              loginUserId={loginUserId}
+              setLoginUserId={setLoginUserId}
+              onLogin={onLogin}
+              onLogout={onLogout}
               showAddUser={showAddUser}
-              newUserId={newUserId}
-              setNewUserId={setNewUserId}
-              registerError={registerError}
-              registerLoading={registerLoading}
               onToggleAddUser={() => {
                 setShowAddUser((v) => !v);
                 setRegisterError("");
               }}
+              newUserId={newUserId}
+              setNewUserId={setNewUserId}
+              registerError={registerError}
+              registerLoading={registerLoading}
               onRegisterUser={onRegisterUser}
-              switchUserId={switchUserId}
-              setSwitchUserId={setSwitchUserId}
-              onSwitchUser={onSwitchUser}
-              onLogin={() => closeAllPopovers()}
-              onClose={() => closeAllPopovers()}
+              onClose={closeAllPopovers}
             />
 
             <div style={styles.content}>
@@ -328,7 +378,13 @@ export default function App() {
                   overflow: "hidden",
                 }}
               >
-                <ChatPanel userId={userId} chatId={chatId} />
+                <ChatPanel
+                  userId={userId}
+                  chatId={chatId}
+                  onRequireLogin={() =>
+                    popToast("로그인 필요", "채팅을 사용하려면 프로필에서 로그인 먼저 해줘")
+                  }
+                />
               </div>
             </div>
           </div>

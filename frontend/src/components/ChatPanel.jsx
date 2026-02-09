@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { chatStream } from "../api";
 import { useTheme } from "../theme/ThemeContext";
 
-export default function ChatPanel({ userId, chatId }) {
+export default function ChatPanel({ userId, chatId, onRequireLogin }) {
   const { theme } = useTheme();
 
   const [msg, setMsg] = useState("");
@@ -10,14 +10,12 @@ export default function ChatPanel({ userId, chatId }) {
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef(null);
 
-  // primary 투명 배경(연한색)
+  const loggedIn = !!userId;
   const userBg = useMemo(() => `${theme.primary}1A`, [theme.primary]);
 
   const styles = useMemo(
     () => ({
       wrap: { height: "100%", display: "flex", flexDirection: "column", minWidth: 0 },
-
-      // ✅ 배경 하얀색
       messages: { flex: 1, minHeight: 0, overflow: "auto", padding: 16, background: "#fff" },
 
       row: (role) => ({
@@ -26,7 +24,6 @@ export default function ChatPanel({ userId, chatId }) {
         marginBottom: 10,
       }),
 
-      // ✅ 말풍선 (user=연한 primary / assistant=흰 배경 + primary 테두리)
       bubble: (role) => {
         const isUser = role === "user";
         return {
@@ -60,7 +57,6 @@ export default function ChatPanel({ userId, chatId }) {
         outline: "none",
       },
 
-      // ✅ 전송 버튼: 진한 primary
       send: {
         padding: "12px 14px",
         borderRadius: 14,
@@ -74,7 +70,6 @@ export default function ChatPanel({ userId, chatId }) {
 
       helper: { fontSize: 12, color: theme.muted, padding: "0 16px 10px" },
 
-      // ✅ 첫 화면 안내: 배경/테두리 모두 하얀색
       emptyWrap: {
         flex: 1,
         display: "flex",
@@ -94,6 +89,25 @@ export default function ChatPanel({ userId, chatId }) {
         boxShadow: "none",
       },
       promptTitle: { fontWeight: 900, marginBottom: 6 },
+
+      loginGate: {
+        flex: 1,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "#fff",
+      },
+      loginCard: {
+        width: "min(560px, 92%)",
+        borderRadius: 18,
+        border: `1px solid ${theme.border}`,
+        background: "#fff",
+        padding: 16,
+        boxSizing: "border-box",
+      },
+      loginTitle: { fontSize: 14, fontWeight: 900, color: theme.text },
+      loginDesc: { marginTop: 6, fontSize: 12.5, color: theme.muted, lineHeight: 1.5 },
     }),
     [busy, theme, userBg]
   );
@@ -103,16 +117,19 @@ export default function ChatPanel({ userId, chatId }) {
   }, [logs]);
 
   const send = async (text) => {
+    if (!loggedIn) {
+      onRequireLogin?.();
+      return;
+    }
+
     const content = (text ?? msg).trim();
     if (!content || busy) return;
 
     setBusy(true);
     setMsg("");
 
-    // 1) 유저 메시지 추가
     setLogs((prev) => [...prev, { role: "user", content }]);
 
-    // 2) assistant placeholder
     let current = "";
     setLogs((prev) => [...prev, { role: "assistant", content: "" }]);
 
@@ -156,7 +173,46 @@ export default function ChatPanel({ userId, chatId }) {
     }
   };
 
-  const sendDisabled = busy || !msg.trim();
+  const sendDisabled = busy || !msg.trim() || !loggedIn;
+
+  // ✅ 미로그인: 채팅 화면 자체에 로그인 필요 문구
+  if (!loggedIn) {
+    return (
+      <div style={styles.wrap}>
+        <div style={styles.loginGate}>
+          <div style={styles.loginCard}>
+            <div style={styles.loginTitle}>⚠️ 로그인이 필요해요</div>
+            <div style={styles.loginDesc}>
+              채팅을 사용하려면 왼쪽 상단 <b>Profile</b>에서 사용자 ID로 로그인해줘.
+              <br />
+              (미로그인 상태에서는 채팅/메모 기능이 비활성화돼요)
+            </div>
+          </div>
+        </div>
+
+        <div style={styles.helper}>Enter: 전송 · Shift+Enter: 줄바꿈</div>
+
+        <div style={styles.composer}>
+          <input
+            style={styles.input}
+            value={msg}
+            onChange={(e) => setMsg(e.target.value)}
+            onKeyDown={onKeyDown}
+            onFocus={() => onRequireLogin?.()}
+            placeholder={"로그인 후 질문을 입력하세요"}
+            disabled
+          />
+          <button
+            style={{ ...styles.send, opacity: 0.55, cursor: "not-allowed" }}
+            onClick={() => onRequireLogin?.()}
+            disabled
+          >
+            전송
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={styles.wrap}>
@@ -188,6 +244,9 @@ export default function ChatPanel({ userId, chatId }) {
           onKeyDown={onKeyDown}
           placeholder={busy ? "답변 생성 중..." : "질문을 입력하세요"}
           disabled={busy}
+          onFocus={() => {
+            // 로그인 상태지만, 사용법 힌트 토스트를 원하면 여기서도 가능
+          }}
         />
         <button
           style={{
