@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chatStream } from "../api";
 import { useTheme } from "../theme/ThemeContext";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 export default function ChatPanel({ userId, chatId, onRequireLogin }) {
   const { theme } = useTheme();
@@ -34,7 +36,8 @@ export default function ChatPanel({ userId, chatId, onRequireLogin }) {
           background: isUser ? userBg : "#FFFFFF",
           color: theme.text,
           lineHeight: 1.5,
-          whiteSpace: "pre-wrap",
+          whiteSpace: "normal", 
+          overflowWrap: "anywhere", 
         };
       },
 
@@ -227,7 +230,28 @@ export default function ChatPanel({ userId, chatId, onRequireLogin }) {
         <div style={styles.messages}>
           {logs.map((l, i) => (
             <div key={i} style={styles.row(l.role)}>
-              <div style={styles.bubble(l.role)}>{l.content}</div>
+              {/* <div style={styles.bubble(l.role)}>{l.content}</div> */}
+              <div style={styles.bubble(l.role)}>
+                {/* <ReactMarkdown remarkPlugins={[remarkGfm]}> */}
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    code({ inline, children, ...props }) {
+                      return inline ? (
+                        <code style={{ padding: "2px 6px", borderRadius: 8, background: `${theme.bg}`, border: `1px solid ${theme.border}` }} {...props}>
+                          {children}
+                        </code>
+                      ) : (
+                        <pre style={{ padding: 12, borderRadius: 14, background: theme.bg, border: `1px solid ${theme.border}`, overflow: "auto" }}>
+                          <code {...props}>{children}</code>
+                        </pre>
+                      );
+                    },
+                  }}
+                >
+                  {l.content}
+                </ReactMarkdown>
+              </div>
             </div>
           ))}
           <div ref={bottomRef} />
