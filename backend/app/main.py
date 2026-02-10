@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
 from qdrant_client.http import models as qmodels
+from qdrant_client.http import models as qm
 
 from .config import settings
 from .storage import *
@@ -182,7 +183,7 @@ def register_memo(req: RegisterMemoReq):
                         "file_path": file_path,
                         "chunk_idx": i,
                         "text": chunk,
-                        "created_at": datetime.datetime.now(),
+                        "created_at": datetime.now(),
                     },
                 )
             )
@@ -261,13 +262,44 @@ def list_memos(user_id: str, limit: int = 50):
 @app.post("/memo/delete")
 def delete_memo(req: DeleteMemoReq):
     """
-    Qdrant point 삭제
+    ✅ 1) Qdrant에서 payload(file_id, user_id)로 삭제
+    ✅ 2) data/uploads 에서 {file_id}_* 파일 삭제
     """
     client = get_client()
     cname = COLLECTION
+    UPLOAD_DIR = Path(settings.UPLOAD_DIR)
 
-    client.delete(collection_name=cname, points_selector=[req.file_id])
-    return {"ok": True}
+    # 1) Qdrant 삭제 (payload filter)
+    try:
+        flt = qm.Filter(
+            must=[
+                qm.FieldCondition(key="user_id", match=qm.MatchValue(value=req.user_id)),
+                qm.FieldCondition(key="file_id", match=qm.MatchValue(value=req.file_id)),
+            ]
+        )
+        client.delete(
+            collection_name=cname,
+            points_selector=qm.FilterSelector(filter=flt),
+            wait=True,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"qdrant delete failed: {str(e)}")
+
+    # 2) uploads 파일 삭제 (file_id로 시작하는 파일들)
+    deleted_files = 0
+    print(f"[/memo/delete] {req.file_id}")
+    
+    try:
+        target = (UPLOAD_DIR / req.file_id)
+        if target.exists() and target.is_file():
+            target.unlink()
+            deleted_files = 1
+        else:
+            deleted_files = 0
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"file delete failed: {str(e)}")
+
+    return {"ok": True, "deleted_files": deleted_files}
 
 @app.post("/chat")
 def chat(req: ChatReq):

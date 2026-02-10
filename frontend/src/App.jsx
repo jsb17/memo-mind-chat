@@ -505,6 +505,38 @@ export default function App() {
                   localStorage.setItem("chat_id", id);
                   popToast("채팅방 이동", id);
                 }}
+                onDeleteMemo={async (memo) => {
+                  if (!userId) return popToast("로그인 필요", "프로필에서 로그인 먼저 해줘");
+
+                  try {
+                    const fileId = memo?.file_id;
+                    if (!fileId) throw new Error("file_id가 없어 삭제할 수 없습니다.");
+
+                    popToast("삭제", "메모 삭제 중...");
+
+                    const res = await deleteMemo({
+                      user_id: userId,
+                      file_id: fileId,
+                    });
+
+                    if (!res?.ok) throw new Error(res?.error || "삭제 실패");
+
+                    // ✅ UI 즉시 반영(로컬 state에서 제거)
+                    setMemos((prev) =>
+                      Array.isArray(prev) ? prev.filter((m) => m?.file_id !== fileId) : []
+                    );
+
+                    // ✅ 서버 목록으로 동기화(선택)
+                    try {
+                      const mRes = await listMemos(userId);
+                      setMemos(mRes?.items || []);
+                    } catch {}
+
+                    popToast("✅ 삭제 완료", memo?.title || fileId || "메모");
+                  } catch (e) {
+                    popToast("삭제 실패", e?.message || "백엔드 로그 확인");
+                  }
+                }}
               />
             )}
           </div>
