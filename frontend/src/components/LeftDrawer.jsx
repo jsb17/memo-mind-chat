@@ -15,21 +15,27 @@ export default function LeftDrawer({
   activeChatId,
   onSelectChat,
 
-  // ✅ 추가: 메모 삭제 핸들러(App에서 내려줌)
+  // ✅ 기존: 메모 삭제
   onDeleteMemo,
+
+  // ✅ 추가: 채팅방 삭제
+  onDeleteChat,
 }) {
   const { theme } = useTheme();
   const fileRef = useRef(null);
 
   const canUse = !!userId;
 
-  // ✅ ⋯ 메뉴/삭제 확인 팝업 상태
-  const [menuOpenId, setMenuOpenId] = useState(null);
+  // ✅ ⋯ 메뉴 상태 (memo/chat 공용)
+  // menuOpen = { type: "memo"|"chat", id: string } | null
+  const [menuOpen, setMenuOpen] = useState(null);
+
+  // ✅ 삭제 확인 팝업 상태 (memo/chat 공용)
+  // confirmTarget = { type:"memo"|"chat", item:any } | null
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [targetMemo, setTargetMemo] = useState(null);
+  const [confirmTarget, setConfirmTarget] = useState(null);
 
   const sortedChats = useMemo(() => {
-    // chat_id: {user_id}_{num}_chat 형태라면 num 기준 정렬
     const copy = [...(chats || [])];
     copy.sort((a, b) => {
       const na = parseInt((a.chat_id || "").split("_")[1] || "0", 10);
@@ -92,9 +98,9 @@ export default function LeftDrawer({
     itemSub: { fontSize: 12, color: theme.muted, marginTop: 4, wordBreak: "break-all" },
     hr: { height: 1, background: theme.border, margin: "12px 0" },
 
-    // ✅ memo row / ⋯ 메뉴
-    memoRow: { position: "relative" },
-    memoItem: {
+    // ✅ row/⋯ 메뉴 공통
+    row: { position: "relative" },
+    rowInner: {
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
@@ -126,7 +132,7 @@ export default function LeftDrawer({
       overflow: "hidden",
       zIndex: 50,
     },
-    menuItem: {
+    menuItemDanger: {
       width: "100%",
       padding: "10px 12px",
       boxSizing: "border-box",
@@ -175,19 +181,53 @@ export default function LeftDrawer({
 
   const closeConfirm = () => {
     setConfirmOpen(false);
-    setTargetMemo(null);
+    setConfirmTarget(null);
   };
+
+  const openConfirmFor = (type, item) => {
+    setConfirmTarget({ type, item });
+    setConfirmOpen(true);
+  };
+
+  const confirmName = useMemo(() => {
+    if (!confirmTarget) return "";
+    if (confirmTarget.type === "memo") return confirmTarget.item?.title || "Untitled";
+    if (confirmTarget.type === "chat") return confirmTarget.item?.chat_id || "Untitled";
+    return "";
+  }, [confirmTarget]);
+
+  const confirmId = useMemo(() => {
+    if (!confirmTarget) return "";
+    if (confirmTarget.type === "memo") return confirmTarget.item?.file_id || "";
+    if (confirmTarget.type === "chat") return confirmTarget.item?.chat_id || "";
+    return "";
+  }, [confirmTarget]);
 
   return (
     <>
       {/* ✅ 삭제 확인 팝업 */}
-      <div style={styles.modalOverlay} onClick={closeConfirm}>
+      <div
+        style={styles.modalOverlay}
+        onClick={() => {
+          closeConfirm();
+        }}
+      >
         <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
           <div style={styles.modalTitle}>삭제하시겠습니까?</div>
           <div style={styles.modalDesc}>
-            메모: <b>{targetMemo?.title || "Untitled"}</b>
-            <br />
-            삭제하면 복구할 수 없어요.
+            {confirmTarget?.type === "memo" ? (
+              <>
+                메모: <b>{confirmName}</b>
+                <br />
+                삭제하면 복구할 수 없어요.
+              </>
+            ) : (
+              <>
+                채팅방: <b>{confirmName}</b>
+                <br />
+                삭제하면 복구할 수 없어요.
+              </>
+            )}
           </div>
           <div style={styles.modalBtns}>
             <button style={styles.modalBtn(false)} onClick={closeConfirm}>
@@ -196,12 +236,18 @@ export default function LeftDrawer({
             <button
               style={styles.modalBtn(true)}
               onClick={async () => {
-                if (!targetMemo) return;
+                if (!confirmTarget) return;
+
                 try {
-                  await onDeleteMemo?.(targetMemo);
+                  // ✅ 타입별 실제 삭제 호출
+                  if (confirmTarget.type === "memo") {
+                    await onDeleteMemo?.(confirmTarget.item);
+                  } else if (confirmTarget.type === "chat") {
+                    await onDeleteChat?.(confirmId); // chat_id 전달
+                  }
                 } finally {
                   closeConfirm();
-                  setMenuOpenId(null);
+                  setMenuOpen(null);
                 }
               }}
             >
@@ -225,12 +271,19 @@ export default function LeftDrawer({
           {loading ? <div style={styles.muted}>불러오는 중…</div> : null}
         </div>
 
-        <div style={styles.body}>
+        <div
+          style={styles.body}
+          onClick={() => {
+            // ✅ 빈 공간 클릭 시 메뉴 닫기
+            if (menuOpen) setMenuOpen(null);
+          }}
+        >
           {tab === "memos" ? (
             <>
               <button
                 style={styles.btn(true)}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   if (!canUse) return onRequireLogin?.();
                   fileRef.current?.click();
                 }}
@@ -259,26 +312,28 @@ export default function LeftDrawer({
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {memos.map((m) => {
-                    const key = m.memo_id || m.file_id; // ✅ memo_id 있으면 우선
-                    const open = menuOpenId === key;
+                    const key = m.memo_id || m.file_id; // memo_id 우선
+                    const open = menuOpen?.type === "memo" && menuOpen?.id === key;
 
                     return (
-                      <div key={key} style={styles.memoRow}>
+                      <div key={key} style={styles.row}>
                         <div
-                          style={{ ...styles.item(false), ...styles.memoItem, cursor: "default" }}
-                          onClick={() => setMenuOpenId(null)}
+                          style={{ ...styles.item(false), ...styles.rowInner, cursor: "default" }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuOpen(null);
+                          }}
                         >
                           <div style={{ minWidth: 0 }}>
                             <div style={styles.itemTitle}>{m.title || "Untitled"}</div>
                             <div style={styles.itemSub}>{m.file_id}</div>
                           </div>
 
-                          {/* ✅ ⋯ 버튼 */}
                           <div
                             style={styles.ellipsisBtn}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setMenuOpenId(open ? null : key);
+                              setMenuOpen(open ? null : { type: "memo", id: key });
                             }}
                             title="메뉴"
                           >
@@ -286,15 +341,17 @@ export default function LeftDrawer({
                           </div>
                         </div>
 
-                        {/* ✅ 메뉴 */}
                         {open && (
-                          <div style={styles.menu}>
+                          <div
+                            style={styles.menu}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                            }}
+                          >
                             <button
-                              style={styles.menuItem}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setTargetMemo(m);
-                                setConfirmOpen(true);
+                              style={styles.menuItemDanger}
+                              onClick={() => {
+                                openConfirmFor("memo", m);
                               }}
                             >
                               🗑️ 삭제하기
@@ -311,7 +368,8 @@ export default function LeftDrawer({
             <>
               <button
                 style={styles.btn(true)}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   if (!canUse) return onRequireLogin?.();
                   onCreateChat?.();
                 }}
@@ -330,10 +388,52 @@ export default function LeftDrawer({
                   {sortedChats.map((c) => {
                     const id = c.chat_id;
                     const active = id === activeChatId;
+                    const open = menuOpen?.type === "chat" && menuOpen?.id === id;
+
                     return (
-                      <div key={id} style={styles.item(active)} onClick={() => onSelectChat?.(id)}>
-                        <div style={styles.itemTitle}>{id}</div>
-                        <div style={styles.itemSub}>클릭하면 대화 이력 로드</div>
+                      <div key={id} style={styles.row}>
+                        <div
+                          style={{ ...styles.item(active), ...styles.rowInner }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuOpen(null);
+                            onSelectChat?.(id);
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={styles.itemTitle}>{id}</div>
+                            <div style={styles.itemSub}>클릭하면 대화 이력 로드</div>
+                          </div>
+
+                          <div
+                            style={styles.ellipsisBtn}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuOpen(open ? null : { type: "chat", id });
+                            }}
+                            title="메뉴"
+                          >
+                            ⋯
+                          </div>
+                        </div>
+
+                        {open && (
+                          <div
+                            style={styles.menu}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                            }}
+                          >
+                            <button
+                              style={styles.menuItemDanger}
+                              onClick={() => {
+                                openConfirmFor("chat", c);
+                              }}
+                            >
+                              🗑️ 삭제하기
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}

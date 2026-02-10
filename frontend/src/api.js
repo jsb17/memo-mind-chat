@@ -115,6 +115,15 @@ export async function loadConversation(chat_id) {
   });
 }
 
+// ✅ 채팅방 삭제
+export async function deleteChat(chat_id) {
+  return apiFetch("/chat/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id }),
+  });
+}
+
 /** ✅ 스트리밍 채팅 */
 export async function chatStream({ user_id, chat_id, message, top_k = 5, onDelta }) {
   const res = await fetch(`${BASE_URL}/chat_stream`, {

@@ -218,3 +218,26 @@ def set_chat_model_in_file(chat_id: str, model: str) -> bool:
     except Exception as e:
         print(f"[WARN] set_chat_model_in_file failed: {chat_id} err={e}")
         return False
+    
+def delete_chat_file(chat_id: str) -> bool:
+    """
+    ✅ data/chats/{chat_id}.json 파일을 삭제
+    - 성공: True
+    - 파일 없음: False
+    """
+    chat_dir = Path(settings.CHAT_DIR)
+
+    # ✅ 안전장치: chat_dir 밖으로 탈출하는 경로 조작 방지
+    target = (chat_dir / f"{chat_id}.json").resolve()
+    if chat_dir.resolve() not in target.parents:
+        # ../../ 같은 경로 공격 방지
+        raise ValueError("invalid chat_id path")
+
+    if not target.exists():
+        return False
+
+    if not target.is_file():
+        raise ValueError("target is not a file")
+
+    target.unlink()  # 실제 삭제
+    return True

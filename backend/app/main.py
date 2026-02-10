@@ -69,6 +69,13 @@ class ChatSelectModelReq(BaseModel):
     chat_id: str
     model: str
 
+class ChatDeleteReq(BaseModel):
+    chat_id: str  # 예: "demo_room1" 또는 "user123_room1_chat" 등 (프로젝트 규칙에 맞게)
+
+class ChatDeleteRes(BaseModel):
+    ok: bool
+    chat_id: str
+
 # -----------------------
 # API
 # -----------------------
@@ -517,3 +524,17 @@ def select_chat_model(req: ChatSelectModelReq):
         raise HTTPException(status_code=404, detail="chat not found")
 
     return {"ok": True, "chat_id": req.chat_id, "model": req.model}
+
+@app.post("/chat/delete", response_model=ChatDeleteRes)
+def delete_chat(req: ChatDeleteReq):
+    print(f"[/chat/delete] start - chat_id={req.chat_id}")
+
+    try:
+        ok = delete_chat_file(req.chat_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if not ok:
+        raise HTTPException(status_code=404, detail="chat not found")
+
+    return ChatDeleteRes(ok=True, chat_id=req.chat_id)

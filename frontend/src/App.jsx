@@ -17,7 +17,8 @@ import {
   deleteMemo,
   createChat,
   loadConversation,
-  selectChatModel
+  selectChatModel,
+  deleteChat, // ✅ 추가
 } from "./api";
 
 import { ThemeContext } from "./theme/ThemeContext";
@@ -28,10 +29,8 @@ export default function App() {
   const [chatId, setChatId] = useState(() => localStorage.getItem("chat_id") || null);
   const [chatLogs, setChatLogs] = useState([]);
 
-  // ✅ 새 채팅방 자동 생성 직후, loadConversation이 logs를 덮어쓰지 않게 1회 스킵용
   const skipNextLoadChatIdRef = useRef(null);
 
-  // ===== theme =====
   const [themeId, setThemeId] = useState(() => localStorage.getItem("theme_id") || "strawberry");
   const theme = useMemo(() => THEMES[themeId] || THEMES.strawberry, [themeId]);
   const changeTheme = (id) => {
@@ -39,7 +38,6 @@ export default function App() {
     localStorage.setItem("theme_id", id);
   };
 
-  // ===== left drawer =====
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState("memos");
 
@@ -47,18 +45,13 @@ export default function App() {
   const [chats, setChats] = useState([]);
   const [listLoading, setListLoading] = useState(false);
 
-  // ===== model dropdown =====
   const [currentModel, setCurrentModel] = useState("");
   const [availableModels, setAvailableModels] = useState([]);
   const [modelOpen, setModelOpen] = useState(false);
 
-  // ===== profile menu =====
   const [profileOpen, setProfileOpen] = useState(false);
-
-  // ===== settings panel =====
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // ===== toast =====
   const [toast, setToast] = useState({ open: false, title: "", desc: "" });
   const popToast = (title, desc = "") => {
     setToast({ open: true, title, desc });
@@ -66,7 +59,6 @@ export default function App() {
     popToast._t = window.setTimeout(() => setToast({ open: false, title: "", desc: "" }), 1600);
   };
 
-  // ===== register/login =====
   const [showAddUser, setShowAddUser] = useState(false);
   const [newUserId, setNewUserId] = useState("");
   const [registerLoading, setRegisterLoading] = useState(false);
@@ -82,7 +74,6 @@ export default function App() {
     })();
   }, []);
 
-  // ✅ 로그인(userId) 바뀔 때마다 목록 로드
   useEffect(() => {
     (async () => {
       if (!userId) {
@@ -118,42 +109,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  // ✅ chatId 변경 시: 대화 로드 (단, 자동 생성 직후는 1회 스킵)
-  // useEffect(() => {
-  //   (async () => {
-  //     if (!userId || !chatId) {
-  //       setChatLogs([]);
-  //       return;
-  //     }
-
-  //     // ✅ 자동 생성 직후 첫 전송을 위해 스킵
-  //     if (skipNextLoadChatIdRef.current === chatId) {
-  //       return;
-  //     }
-
-  //     try {
-  //       const res = await loadConversation(chatId);
-  //       const conv = res?.conversation || [];
-
-  //       let modelFromMeta = "";
-  //       if (Array.isArray(conv) && conv.length > 0) {
-  //         const first = conv[0];
-  //         const isMeta =
-  //           first &&
-  //           typeof first === "object" &&
-  //           ("chat_id" in first || "use_model" in first || "chat_instruction" in first);
-
-  //         setChatLogs(isMeta ? conv.slice(1) : conv);
-  //       } 
-  //       else {
-  //         setChatLogs([]);
-  //       }
-  //     } catch {
-  //       setChatLogs([]);
-  //     }
-  //   })();
-  // }, [userId, chatId]);
-  // ✅ chatId 변경 시: 대화 로드 (단, 자동 생성 직후는 1회 스킵)
   useEffect(() => {
     (async () => {
       if (!userId || !chatId) {
@@ -161,7 +116,6 @@ export default function App() {
         return;
       }
 
-      // ✅ 자동 생성 직후 첫 전송을 위해 스킵
       if (skipNextLoadChatIdRef.current === chatId) {
         return;
       }
@@ -172,18 +126,12 @@ export default function App() {
 
         if (Array.isArray(conv) && conv.length > 0) {
           const first = conv[0];
-
           const isMeta =
             first &&
             typeof first === "object" &&
             ("chat_id" in first || "use_model" in first || "chat_instruction" in first);
 
-          // ✅ 1) meta에서 채팅방 모델 읽어서 currentModel 반영
-          if (isMeta && first?.use_model) {
-            setCurrentModel(first.use_model);
-          }
-
-          // ✅ 2) ChatPanel에는 meta 제외한 turn만 로드
+          if (isMeta && first?.use_model) setCurrentModel(first.use_model);
           setChatLogs(isMeta ? conv.slice(1) : conv);
         } else {
           setChatLogs([]);
@@ -291,9 +239,7 @@ export default function App() {
       popToast("채팅방 필요", "채팅방을 만든 뒤 모델을 바꿀 수 있어");
       return;
     }
-    console.log(m)
     try {
-      
       const res = await selectChatModel(chatId, m);
       if (!res.ok) {
         popToast("모델 변경 실패", res.error || "사용 가능한 모델 목록을 확인해줘");
@@ -359,7 +305,6 @@ export default function App() {
 
   const overlayOn = modelOpen || profileOpen || settingsOpen;
 
-  // ✅ 채팅방 자동 생성 + 목록 반영 + (loadConversation 1회 스킵)
   const ensureChatAndGetId = async () => {
     if (!userId) throw new Error("로그인이 필요합니다.");
     if (chatId) return chatId;
@@ -368,20 +313,17 @@ export default function App() {
     const newId = res?.chat_id;
     if (!newId) throw new Error("채팅방 생성 실패(chat_id 없음)");
 
-    // ✅ 새 채팅방은 첫 전송까지 loadConversation 스킵
     skipNextLoadChatIdRef.current = newId;
 
     setChatId(newId);
     localStorage.setItem("chat_id", newId);
 
-    // ✅ 채팅 목록 즉시 업데이트
     setChats((prev) => {
       const arr = Array.isArray(prev) ? prev : [];
       const filtered = arr.filter((c) => c?.chat_id !== newId);
       return [{ chat_id: newId }, ...filtered];
     });
 
-    // ✅ 가능하면 서버 목록으로 동기화
     try {
       const cRes = await listChats(userId);
       const chatList = Array.isArray(cRes) ? cRes : cRes?.items || [];
@@ -391,9 +333,59 @@ export default function App() {
     return newId;
   };
 
-  // ✅ 첫 메시지 전송이 끝난 뒤, 이후부터는 해당 채팅방 로드 허용
   const markChatReadyForLoad = (id) => {
     if (skipNextLoadChatIdRef.current === id) skipNextLoadChatIdRef.current = null;
+  };
+
+  // =========================
+  // ✅ 채팅방 삭제 핸들러 (추가)
+  // =========================
+  const onDeleteChat = async (targetChatId) => {
+    if (!userId) return popToast("로그인 필요", "프로필에서 로그인 먼저 해줘");
+    if (!targetChatId) return;
+
+    try {
+      popToast("삭제", "채팅방 삭제 중...");
+
+      const res = await deleteChat(targetChatId);
+      if (!res?.ok) throw new Error(res?.error || "채팅방 삭제 실패");
+
+      // ✅ 1) 목록에서 제거
+      setChats((prev) => (Array.isArray(prev) ? prev.filter((c) => c?.chat_id !== targetChatId) : []));
+
+      // ✅ 2) 삭제한 채팅방이 현재 열려있던 채팅방이면, 다른 채팅방으로 이동/비우기
+      if (chatId === targetChatId) {
+        // 최신 state 반영이 비동기라, 여기서는 "삭제 후 목록"을 다시 받아 안전하게 결정
+        try {
+          const cRes = await listChats(userId);
+          const chatList = Array.isArray(cRes) ? cRes : cRes?.items || [];
+          setChats(chatList);
+
+          const nextId = chatList[0]?.chat_id || null;
+          setChatId(nextId);
+          if (nextId) localStorage.setItem("chat_id", nextId);
+          else localStorage.removeItem("chat_id");
+
+          setChatLogs([]);
+        } catch {
+          // 목록 재조회 실패 시라도 최소한 현재 chatId는 비워줌
+          setChatId(null);
+          localStorage.removeItem("chat_id");
+          setChatLogs([]);
+        }
+      } else {
+        // 현재 채팅방이 아니면, 목록만 동기화(선택)
+        try {
+          const cRes = await listChats(userId);
+          const chatList = Array.isArray(cRes) ? cRes : cRes?.items || [];
+          setChats(chatList);
+        } catch {}
+      }
+
+      popToast("✅ 삭제 완료", targetChatId);
+    } catch (e) {
+      popToast("삭제 실패", e?.message || "백엔드 로그 확인");
+    }
   };
 
   return (
@@ -521,12 +513,8 @@ export default function App() {
 
                     if (!res?.ok) throw new Error(res?.error || "삭제 실패");
 
-                    // ✅ UI 즉시 반영(로컬 state에서 제거)
-                    setMemos((prev) =>
-                      Array.isArray(prev) ? prev.filter((m) => m?.file_id !== fileId) : []
-                    );
+                    setMemos((prev) => (Array.isArray(prev) ? prev.filter((m) => m?.file_id !== fileId) : []));
 
-                    // ✅ 서버 목록으로 동기화(선택)
                     try {
                       const mRes = await listMemos(userId);
                       setMemos(mRes?.items || []);
@@ -537,6 +525,8 @@ export default function App() {
                     popToast("삭제 실패", e?.message || "백엔드 로그 확인");
                   }
                 }}
+                // ✅ 추가: 채팅방 삭제 전달
+                onDeleteChat={onDeleteChat}
               />
             )}
           </div>
