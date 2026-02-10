@@ -15,25 +15,36 @@ export default function LeftDrawer({
   activeChatId,
   onSelectChat,
 
-  // ✅ 기존: 메모 삭제
+  // ✅ 메모 삭제
   onDeleteMemo,
 
-  // ✅ 추가: 채팅방 삭제
+  // ✅ 채팅방 삭제
   onDeleteChat,
+
+  // ✅ 채팅방 지침 (조회/저장)
+  onGetChatInstruction,
+  onSaveChatInstruction,
 }) {
   const { theme } = useTheme();
   const fileRef = useRef(null);
 
   const canUse = !!userId;
 
-  // ✅ ⋯ 메뉴 상태 (memo/chat 공용)
-  // menuOpen = { type: "memo"|"chat", id: string } | null
+  // { type: "memo" | "chat", id: string } | null
   const [menuOpen, setMenuOpen] = useState(null);
 
-  // ✅ 삭제 확인 팝업 상태 (memo/chat 공용)
-  // confirmTarget = { type:"memo"|"chat", item:any } | null
+  // ✅ 메모 삭제 확인 모달
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmTarget, setConfirmTarget] = useState(null);
+  const [targetMemo, setTargetMemo] = useState(null);
+
+  // ✅ 채팅방 지침 모달
+  const [instrOpen, setInstrOpen] = useState(false);
+  const [instrChatId, setInstrChatId] = useState(null);
+  const [instrText, setInstrText] = useState("");
+  const [instrLoading, setInstrLoading] = useState(false);
+
+  // ✅ 자동 편집: 기본은 false, 입력창 클릭(포커스)하면 true
+  const [instrEditing, setInstrEditing] = useState(false);
 
   const sortedChats = useMemo(() => {
     const copy = [...(chats || [])];
@@ -98,7 +109,6 @@ export default function LeftDrawer({
     itemSub: { fontSize: 12, color: theme.muted, marginTop: 4, wordBreak: "break-all" },
     hr: { height: 1, background: theme.border, margin: "12px 0" },
 
-    // ✅ row/⋯ 메뉴 공통
     row: { position: "relative" },
     rowInner: {
       display: "flex",
@@ -124,13 +134,25 @@ export default function LeftDrawer({
       position: "absolute",
       right: 8,
       top: 48,
-      width: 160,
+      width: 180,
       borderRadius: 14,
       border: `1px solid ${theme.border}`,
       background: theme.surface,
       boxShadow: "0 12px 30px rgba(17,24,39,0.14)",
       overflow: "hidden",
       zIndex: 50,
+    },
+    menuItem: {
+      width: "100%",
+      padding: "10px 12px",
+      boxSizing: "border-box",
+      cursor: "pointer",
+      fontWeight: 900,
+      fontSize: 13,
+      color: theme.text,
+      background: theme.surface,
+      border: "none",
+      textAlign: "left",
     },
     menuItemDanger: {
       width: "100%",
@@ -145,18 +167,17 @@ export default function LeftDrawer({
       textAlign: "left",
     },
 
-    // ✅ 삭제 확인 팝업
     modalOverlay: {
       position: "fixed",
       inset: 0,
       background: "rgba(0,0,0,0.35)",
-      display: confirmOpen ? "flex" : "none",
+      display: "none",
       alignItems: "center",
       justifyContent: "center",
       zIndex: 200,
     },
     modal: {
-      width: 360,
+      width: 420,
       borderRadius: 18,
       background: theme.surface,
       border: `1px solid ${theme.border}`,
@@ -167,67 +188,86 @@ export default function LeftDrawer({
     modalTitle: { fontSize: 14, fontWeight: 900, color: theme.text },
     modalDesc: { marginTop: 8, fontSize: 12.5, fontWeight: 650, color: theme.muted, lineHeight: 1.4 },
     modalBtns: { display: "flex", gap: 10, marginTop: 14, justifyContent: "flex-end" },
-    modalBtn: (primary) => ({
+    modalBtn: (primary, disabled = false) => ({
       height: 36,
       padding: "0 14px",
       borderRadius: 12,
       border: `1px solid ${primary ? theme.primary : theme.border}`,
-      background: primary ? theme.primary : theme.surface,
-      color: primary ? "white" : theme.text,
+      background: disabled ? `${theme.border}` : primary ? theme.primary : theme.surface,
+      color: disabled ? theme.muted : primary ? "white" : theme.text,
       fontWeight: 900,
-      cursor: "pointer",
+      cursor: disabled ? "not-allowed" : "pointer",
+      opacity: disabled ? 0.8 : 1,
     }),
+
+    ta: {
+      width: "100%",
+      height: 160,
+      marginTop: 10,
+      borderRadius: 14,
+      border: `1px solid ${theme.border}`,
+      padding: 12,
+      boxSizing: "border-box",
+      background: theme.surface,
+      color: theme.text,
+      outline: "none",
+      resize: "none",
+      fontSize: 13,
+      lineHeight: 1.5,
+      fontWeight: 650,
+    },
+
+    // ✅ 편집 가능/불가 시 안내 텍스트
+    hint: {
+      marginTop: 8,
+      fontSize: 12,
+      color: theme.muted,
+      fontWeight: 650,
+    },
   };
 
+  // ✅ 메모 삭제 모달 닫기
   const closeConfirm = () => {
     setConfirmOpen(false);
-    setConfirmTarget(null);
+    setTargetMemo(null);
   };
 
-  const openConfirmFor = (type, item) => {
-    setConfirmTarget({ type, item });
-    setConfirmOpen(true);
+  // ✅ 채팅방 지침 모달 열기
+  const openInstructionModal = async (chat_id) => {
+    setInstrOpen(true);
+    setInstrChatId(chat_id);
+    setInstrText("");
+    setInstrLoading(true);
+    setInstrEditing(false); // ✅ 열릴 때는 기본 잠금(클릭하면 자동 편집)
+
+    try {
+      const txt = await onGetChatInstruction?.(chat_id);
+      setInstrText((txt || "").toString());
+    } catch {
+      setInstrText("");
+    } finally {
+      setInstrLoading(false);
+    }
   };
 
-  const confirmName = useMemo(() => {
-    if (!confirmTarget) return "";
-    if (confirmTarget.type === "memo") return confirmTarget.item?.title || "Untitled";
-    if (confirmTarget.type === "chat") return confirmTarget.item?.chat_id || "Untitled";
-    return "";
-  }, [confirmTarget]);
-
-  const confirmId = useMemo(() => {
-    if (!confirmTarget) return "";
-    if (confirmTarget.type === "memo") return confirmTarget.item?.file_id || "";
-    if (confirmTarget.type === "chat") return confirmTarget.item?.chat_id || "";
-    return "";
-  }, [confirmTarget]);
+  const closeInstructionModal = () => {
+    setInstrOpen(false);
+    setInstrChatId(null);
+    setInstrText("");
+    setInstrLoading(false);
+    setInstrEditing(false);
+  };
 
   return (
     <>
-      {/* ✅ 삭제 확인 팝업 */}
-      <div
-        style={styles.modalOverlay}
-        onClick={() => {
-          closeConfirm();
-        }}
-      >
+      {/* ✅ 메모 삭제 확인 팝업 */}
+      <div style={{ ...styles.modalOverlay, display: confirmOpen ? "flex" : "none" }} onClick={closeConfirm}>
         <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
           <div style={styles.modalTitle}>삭제하시겠습니까?</div>
           <div style={styles.modalDesc}>
-            {confirmTarget?.type === "memo" ? (
-              <>
-                메모: <b>{confirmName}</b>
-                <br />
-                삭제하면 복구할 수 없어요.
-              </>
-            ) : (
-              <>
-                채팅방: <b>{confirmName}</b>
-                <br />
-                삭제하면 복구할 수 없어요.
-              </>
-            )}
+            메모: <b>{targetMemo?.title || "Untitled"}</b>
+            <br />
+            삭제하면 복구할 수 없어요.
           </div>
           <div style={styles.modalBtns}>
             <button style={styles.modalBtn(false)} onClick={closeConfirm}>
@@ -236,15 +276,9 @@ export default function LeftDrawer({
             <button
               style={styles.modalBtn(true)}
               onClick={async () => {
-                if (!confirmTarget) return;
-
+                if (!targetMemo) return;
                 try {
-                  // ✅ 타입별 실제 삭제 호출
-                  if (confirmTarget.type === "memo") {
-                    await onDeleteMemo?.(confirmTarget.item);
-                  } else if (confirmTarget.type === "chat") {
-                    await onDeleteChat?.(confirmId); // chat_id 전달
-                  }
+                  await onDeleteMemo?.(targetMemo);
                 } finally {
                   closeConfirm();
                   setMenuOpen(null);
@@ -252,6 +286,68 @@ export default function LeftDrawer({
               }}
             >
               예
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ✅ 채팅방 지침 모달 */}
+      <div
+        style={{ ...styles.modalOverlay, display: instrOpen ? "flex" : "none" }}
+        onClick={closeInstructionModal}
+      >
+        <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+          <div style={styles.modalTitle}>채팅방 지침</div>
+          <div style={styles.modalDesc}>
+            채팅방: <b>{instrChatId || "-"}</b>
+            <br />
+            이 지침은 해당 채팅방의 <b>chat_instruction</b>에 저장돼요.
+          </div>
+
+          <textarea
+            style={{ ...styles.ta, opacity: instrLoading ? 0.6 : 1 }}
+            value={instrText}
+            onChange={(e) => setInstrText(e.target.value)}
+            placeholder="예) 너는 내 개인 기술 메모를 기반으로 답해줘. 답변은 한국어로, 비전문가도 이해하기 쉽게."
+            readOnly={instrLoading || !instrEditing}
+            onFocus={() => {
+              // ✅ 입력창 클릭/포커스 시 자동 편집 가능
+              if (!instrLoading) setInstrEditing(true);
+            }}
+            onClick={() => {
+              if (!instrLoading) setInstrEditing(true);
+            }}
+          />
+
+          <div style={styles.hint}>
+            {instrLoading
+              ? "불러오는 중…"
+              : instrEditing
+              ? "편집 중입니다. 저장을 누르면 적용돼요."
+              : "입력창을 클릭하면 바로 수정할 수 있어요."}
+          </div>
+
+          <div style={styles.modalBtns}>
+            <button style={styles.modalBtn(false)} onClick={closeInstructionModal}>
+              닫기
+            </button>
+
+            <button
+              style={styles.modalBtn(true, instrLoading || !instrChatId)}
+              onClick={async () => {
+                if (instrLoading || !instrChatId) return;
+
+                try {
+                  setInstrLoading(true);
+                  await onSaveChatInstruction?.(instrChatId, instrText);
+                  // ✅ 저장 성공하면 모달 자동 닫기
+                  closeInstructionModal();
+                } finally {
+                  setInstrLoading(false);
+                }
+              }}
+            >
+              💾 저장
             </button>
           </div>
         </div>
@@ -274,7 +370,6 @@ export default function LeftDrawer({
         <div
           style={styles.body}
           onClick={() => {
-            // ✅ 빈 공간 클릭 시 메뉴 닫기
             if (menuOpen) setMenuOpen(null);
           }}
         >
@@ -312,7 +407,7 @@ export default function LeftDrawer({
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {memos.map((m) => {
-                    const key = m.memo_id || m.file_id; // memo_id 우선
+                    const key = m.memo_id || m.file_id;
                     const open = menuOpen?.type === "memo" && menuOpen?.id === key;
 
                     return (
@@ -342,16 +437,12 @@ export default function LeftDrawer({
                         </div>
 
                         {open && (
-                          <div
-                            style={styles.menu}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                            }}
-                          >
+                          <div style={styles.menu} onClick={(e) => e.stopPropagation()}>
                             <button
                               style={styles.menuItemDanger}
                               onClick={() => {
-                                openConfirmFor("memo", m);
+                                setTargetMemo(m);
+                                setConfirmOpen(true);
                               }}
                             >
                               🗑️ 삭제하기
@@ -418,16 +509,22 @@ export default function LeftDrawer({
                         </div>
 
                         {open && (
-                          <div
-                            style={styles.menu}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                            }}
-                          >
+                          <div style={styles.menu} onClick={(e) => e.stopPropagation()}>
+                            <button
+                              style={styles.menuItem}
+                              onClick={async () => {
+                                setMenuOpen(null);
+                                await openInstructionModal(id);
+                              }}
+                            >
+                              📝 채팅방 지침
+                            </button>
+
                             <button
                               style={styles.menuItemDanger}
                               onClick={() => {
-                                openConfirmFor("chat", c);
+                                setMenuOpen(null);
+                                onDeleteChat?.(id);
                               }}
                             >
                               🗑️ 삭제하기

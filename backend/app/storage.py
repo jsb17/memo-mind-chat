@@ -14,8 +14,7 @@ def ensure_dirs():
 def chat_path(chat_id: str) -> str:
     return os.path.join(settings.CHAT_DIR, f"{chat_id}.json")
 
-def instr_path(chat_id: str) -> str:
-    return os.path.join(settings.INSTR_DIR, f"{chat_id}.json")
+
 
 def load_chat_history(chat_id: str) -> list[dict]:
     """채팅방 대화 이력 로드"""
@@ -36,16 +35,7 @@ def append_chat(chat_id: str, role: str, content: str):
     with open(chat_path(chat_id), "w", encoding="utf-8") as f:
         json.dump(hist, f, ensure_ascii=False, indent=2)
 
-def load_instruction(chat_id: str) -> dict:
-    """
-    채팅방 단위 지침/프로필 JSON 로드
-    예: {"system": "...", "profile": {"topic":"...", "user_pref":"..."}}
-    """
-    p = instr_path(chat_id)
-    if not os.path.exists(p):
-        return {"system": "", "profile": {}}
-    with open(p, "r", encoding="utf-8") as f:
-        return json.load(f)
+
 
 def create_chats(chat_id) -> bool:
     try:
@@ -241,3 +231,55 @@ def delete_chat_file(chat_id: str) -> bool:
 
     target.unlink()  # 실제 삭제
     return True
+
+def instr_path(chat_id: str) -> str:
+    return os.path.join(settings.INSTR_DIR, f"{chat_id}.json")
+
+# def load_instruction(chat_id: str) -> dict:
+#     """
+#     채팅방 단위 지침/프로필 JSON 로드
+#     예: {"system": "...", "profile": {"topic":"...", "user_pref":"..."}}
+#     """
+#     p = instr_path(chat_id)
+#     if not os.path.exists(p):
+#         return {"system": "", "profile": {}}
+#     with open(p, "r", encoding="utf-8") as f:
+#         return json.load(f)
+
+def get_chat_instruction(chat_id: str) -> str:
+    p = Path(os.path.join(settings.CHAT_DIR, f"{chat_id}.json"))
+    if not p.exists():
+        raise FileNotFoundError()
+
+    with open(p, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    # ✅ 파일 첫 원소가 meta라고 가정
+    if not isinstance(data, list) or len(data) == 0 or not isinstance(data[0], dict):
+        return ""
+
+    return str(data[0].get("chat_instruction", "") or "")
+
+
+def set_chat_instruction(chat_id: str, instruction: str) -> str:
+    p = Path(os.path.join(settings.CHAT_DIR, f"{chat_id}.json"))
+    if not p.exists():
+        raise FileNotFoundError()
+
+    with open(p, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    # ✅ meta 없으면 생성
+    if not isinstance(data, list):
+        data = []
+
+    if len(data) == 0 or not isinstance(data[0], dict):
+        data.insert(0, {"chat_id": chat_id, "chat_instruction": "", "use_model": ""})
+
+    data[0]["chat_id"] = data[0].get("chat_id") or chat_id
+    data[0]["chat_instruction"] = instruction
+
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+    return instruction

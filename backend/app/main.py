@@ -76,6 +76,23 @@ class ChatDeleteRes(BaseModel):
     ok: bool
     chat_id: str
 
+class ChatGetInstructionReq(BaseModel):
+    chat_id: str
+
+class ChatGetInstructionRes(BaseModel):
+    ok: bool
+    chat_id: str
+    chat_instruction: str
+
+class ChatSetInstructionReq(BaseModel):
+    chat_id: str
+    chat_instruction: str
+
+class ChatSetInstructionRes(BaseModel):
+    ok: bool
+    chat_id: str
+    chat_instruction: str
+
 # -----------------------
 # API
 # -----------------------
@@ -404,11 +421,13 @@ def chat_stream(req: ChatReq):
         picked = []
 
     history = load_chat_history(req.chat_id)
+    chat_instruction = get_chat_instruction(req.chat_id)
     prompt = build_prompt(
         chat_id=req.chat_id,
         user_msg=req.message,
-        retrieved_chunks=picked,
-        recent_turns=history
+        retrieved_chunks=picked, # top_k=5개의 관련 청크
+        recent_turns=history, # 최근 대화 이력
+        chat_instruction = chat_instruction # 채팅방 지침
     )
     meta = load_chat_meta(req.chat_id)
     use_model = meta.get("use_model", settings.OLLAMA_CHAT_MODEL)
@@ -538,3 +557,25 @@ def delete_chat(req: ChatDeleteReq):
         raise HTTPException(status_code=404, detail="chat not found")
 
     return ChatDeleteRes(ok=True, chat_id=req.chat_id)
+
+@app.post("/chat/instruction/get", response_model=ChatGetInstructionRes)
+def chat_instruction_get(req: ChatGetInstructionReq):
+    print(f"[/chat/instruction/get] chat_id={req.chat_id}")
+    try:
+        instr = get_chat_instruction(req.chat_id)
+        return ChatGetInstructionRes(ok=True, chat_id=req.chat_id, chat_instruction=instr)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="chat not found")
+
+@app.post("/chat/instruction/set", response_model=ChatSetInstructionRes)
+def chat_instruction_set(req: ChatSetInstructionReq):
+    print(f"[/chat/instruction/set] chat_id={req.chat_id}")
+    try:
+        instr = set_chat_instruction(req.chat_id, req.chat_instruction or "")
+        return ChatSetInstructionRes(ok=True, chat_id=req.chat_id, chat_instruction=instr)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="chat not found")

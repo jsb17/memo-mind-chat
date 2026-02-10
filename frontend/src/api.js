@@ -2,10 +2,34 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 async function apiFetch(path, { method = "GET", headers, body } = {}) {
+  const isBodyObject =
+    body !== undefined &&
+    body !== null &&
+    typeof body === "object" &&
+    !(body instanceof FormData) &&
+    !(body instanceof Blob) &&
+    !(body instanceof ArrayBuffer);
+
+  const finalHeaders = {
+    ...(headers || {}),
+  };
+
+  // ✅ JSON 객체 body면 자동으로 JSON 변환 + Content-Type 설정
+  let finalBody = body;
+  if (isBodyObject) {
+    if (!finalHeaders["Content-Type"]) finalHeaders["Content-Type"] = "application/json";
+    finalBody = JSON.stringify(body);
+  } else {
+    // ✅ 문자열 JSON을 직접 넘기는 경우에도 Content-Type이 없으면 붙여줌(안전)
+    if (typeof body === "string" && !finalHeaders["Content-Type"] && method !== "GET") {
+      finalHeaders["Content-Type"] = "application/json";
+    }
+  }
+
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
-    headers: headers || {},
-    body,
+    headers: finalHeaders,
+    body: finalBody,
   });
 
   if (!res.ok) {
@@ -24,6 +48,7 @@ async function apiFetch(path, { method = "GET", headers, body } = {}) {
   if (ct.includes("application/json")) return res.json();
   return res.text();
 }
+
 
 /** ------------------------
  *  Models
@@ -126,6 +151,7 @@ export async function deleteChat(chat_id) {
 
 /** ✅ 스트리밍 채팅 */
 export async function chatStream({ user_id, chat_id, message, top_k = 5, onDelta }) {
+  // message: 사용자 질문
   const res = await fetch(`${BASE_URL}/chat_stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -155,4 +181,20 @@ export async function chatStream({ user_id, chat_id, message, top_k = 5, onDelta
     onDelta?.(chunk);
   }
   return full;
+}
+
+// ✅ 채팅방 지침 조회
+export async function getChatInstruction(chat_id) {
+  return apiFetch("/chat/instruction/get", {
+    method: "POST",
+    body: JSON.stringify({ chat_id }),
+  });
+}
+
+// ✅ 채팅방 지침 저장
+export async function setChatInstruction(chat_id, chat_instruction) {
+  return apiFetch("/chat/instruction/set", {
+    method: "POST",
+    body: JSON.stringify({ chat_id, chat_instruction }),
+  });
 }

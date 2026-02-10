@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chatStream } from "../api";
 import { useTheme } from "../theme/ThemeContext";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
 
 export default function ChatPanel({
   userId,
@@ -35,7 +38,8 @@ export default function ChatPanel({
         border: `1px solid ${theme.border}`,
         background: role === "user" ? userBg : theme.surface,
         color: theme.text,
-        whiteSpace: "pre-wrap",
+        whiteSpace: "normal", 
+        overflowWrap: "anywhere", 
         lineHeight: 1.55,
       }),
       meta: { fontSize: 11, color: theme.muted, marginBottom: 6, fontWeight: 650 },
@@ -126,10 +130,32 @@ export default function ChatPanel({
         ) : (
           logs.map((l, idx) => (
             <div key={idx} style={styles.row(l.role)}>
-              <div style={styles.bubble(l.role)}>
+              {/* <div style={styles.bubble(l.role)}>
                 <div style={styles.meta}>{l.role} · {(l.ts || "").slice(0, 19).replace("T", " ")}</div>
                 {l.content}
+              </div> */}
+              <div style={styles.bubble(l.role)}>
+                {/* <ReactMarkdown remarkPlugins={[remarkGfm]}> */}
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    code({ inline, children, ...props }) {
+                      return inline ? (
+                        <code style={{ padding: "2px 6px", borderRadius: 8, background: `${theme.bg}`, border: `1px solid ${theme.border}` }} {...props}>
+                          {children}
+                        </code>
+                      ) : (
+                        <pre style={{ padding: 12, borderRadius: 14, background: theme.bg, border: `1px solid ${theme.border}`, overflow: "auto" }}>
+                          <code {...props}>{children}</code>
+                        </pre>
+                      );
+                    },
+                  }}
+                >
+                  {l.content}
+                </ReactMarkdown>
               </div>
+
             </div>
           ))
         )}

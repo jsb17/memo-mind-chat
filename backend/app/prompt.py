@@ -1,10 +1,12 @@
-from .storage import load_instruction
+# from .storage import load_instruction
 
-def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recent_turns: list[dict]) -> str:
-    instr = load_instruction(chat_id)
-    system = instr.get("system", "")
-    profile = instr.get("profile", {})
-
+def build_prompt(
+        chat_id: str, 
+        user_msg: str, # 사용자 질문
+        retrieved_chunks: list[str], # top_k개의 관련 청크
+        recent_turns: list[dict],   # 최근 대화 이력 5턴
+        chat_instruction: str,      # 채팅방 지침
+    ) -> str:
     recent = recent_turns[-5:] if len(recent_turns) > 5 else recent_turns
     convo_text = ""
     for t in recent:
@@ -18,11 +20,8 @@ def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recen
 
     ctx = "\n\n".join([f"- {c}" for c in retrieved_chunks])
 
-    prompt = f"""[SYSTEM]
-{system}
-
-[PROFILE(JSON)]
-{profile}
+    prompt = f"""[INSTRUCTION]
+{chat_instruction}
 
 [RECENT_CONVERSATION]
 {convo_text}

@@ -19,6 +19,8 @@ import {
   loadConversation,
   selectChatModel,
   deleteChat, // ✅ 추가
+  getChatInstruction,
+  setChatInstruction,
 } from "./api";
 
 import { ThemeContext } from "./theme/ThemeContext";
@@ -65,6 +67,20 @@ export default function App() {
   const [registerError, setRegisterError] = useState("");
   const [userExistsError, setUserExistsError] = useState("");
   const [loginUserId, setLoginUserId] = useState("");
+
+  // ✅ 채팅방 지침 조회
+  const onGetChatInstruction = async (targetChatId) => {
+    const res = await getChatInstruction(targetChatId);
+    if (!res?.ok) throw new Error(res?.error || "지침 조회 실패");
+    return res.chat_instruction || "";
+  };
+
+  // ✅ 채팅방 지침 저장
+  const onSaveChatInstruction = async (targetChatId, instructionText) => {
+    const res = await setChatInstruction(targetChatId, instructionText || "");
+    if (!res?.ok) throw new Error(res?.error || "지침 저장 실패");
+    return res.chat_instruction || "";
+  };
 
   useEffect(() => {
     (async () => {
@@ -527,6 +543,8 @@ export default function App() {
                 }}
                 // ✅ 추가: 채팅방 삭제 전달
                 onDeleteChat={onDeleteChat}
+                onGetChatInstruction={onGetChatInstruction}
+                onSaveChatInstruction={onSaveChatInstruction}
               />
             )}
           </div>
