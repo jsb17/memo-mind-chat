@@ -16,6 +16,9 @@ export default function ProfileMenu({
   registerLoading,
   onRegisterUser,
 
+  userExistsError,
+  setUserExistsError,
+
   onClose,
 }) {
   const { theme } = useTheme();
@@ -85,9 +88,10 @@ export default function ProfileMenu({
         <input
           style={input}
           value={loginUserId}
-          onChange={(e) => setLoginUserId(e.target.value)}
+          onChange={(e) => {setLoginUserId(e.target.value); setUserExistsError?.("");}}
           placeholder="사용자 ID 입력"
         />
+        {userExistsError && <div style={{ fontSize: 12, color: "crimson", marginTop: 6 }}>{userExistsError}</div>}
         <button style={{ ...btn(true), marginTop: 8 }} onClick={onLogin}>
           🔐 로그인
         </button>

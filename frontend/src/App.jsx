@@ -5,7 +5,7 @@ import ChatPanel from "./components/ChatPanel";
 import ModelSelector from "./components/ModelSelector";
 import ProfileMenu from "./components/ProfileMenu";
 import ClickCatcher from "./components/ClickCatcher";
-import { getModels, selectModel, userRegister, listMemos } from "./api";
+import { getModels, selectModel, userRegister, listMemos, checkUserExists } from "./api";
 
 import { ThemeContext } from "./theme/ThemeContext";
 import { THEME_LIST, THEMES } from "./theme/themes";
@@ -60,6 +60,7 @@ export default function App() {
   const [newUserId, setNewUserId] = useState("");
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState("");
+  const [userExistsError, setUserExistsError] = useState("");
 
   // ===== login input =====
   const [loginUserId, setLoginUserId] = useState("");
@@ -180,6 +181,7 @@ export default function App() {
     setSettingsOpen(false);
     setShowAddUser(false);
     setRegisterError("");
+    setUserExistsError("");
   };
 
   const toggleDrawerBy = (tab) => {
@@ -236,17 +238,33 @@ export default function App() {
   };
 
   // ✅ 로그인(기존 사용자 id로 접속)
-  const onLogin = () => {
+  const onLogin = async () => {
     const trimmed = loginUserId.trim();
     if (!trimmed) {
       popToast("로그인 필요", "사용자 ID를 입력해줘");
       return;
     }
-    setUserId(trimmed);
-    localStorage.setItem("user_id", trimmed);
-    popToast("✅ 로그인 완료", `${trimmed} 로 접속했어`);
-    setLoginUserId("");
-    setProfileOpen(false);
+    
+    try {
+      setUserExistsError("");
+
+      const data = await checkUserExists(trimmed)
+      
+      if (!data || data.status != "ok") {
+          console.log('⭐⭐')
+          setUserExistsError("⛔ 등록된 사용자 ID가 아닙니다.");
+          return;
+        }
+      
+      // 로그인
+      setUserId(trimmed);
+      localStorage.setItem("user_id", trimmed);
+      popToast("✅ 로그인 완료", `${trimmed} 로 접속했어`);
+      setLoginUserId("");
+      setProfileOpen(false);
+    } catch (e) {
+      setUserExistsError(e?.message || "로그인 중 오류 발생")
+    }
   };
 
   // ✅ 로그아웃
@@ -365,6 +383,10 @@ export default function App() {
               registerError={registerError}
               registerLoading={registerLoading}
               onRegisterUser={onRegisterUser}
+
+              userExistsError={userExistsError}
+              setUserExistsError={setUserExistsError}
+              
               onClose={closeAllPopovers}
             />
 

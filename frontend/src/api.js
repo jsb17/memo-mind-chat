@@ -78,3 +78,12 @@ export async function userRegister(user_id) {
   });
   return res.json(); // 다른 함수들과 통일: json을 바로 반환
 }
+
+export async function checkUserExists(user_id) {
+  const res = await fetch(`${BASE}/user/exists`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id }),
+  });
+  return res.json(); // 다른 함수들과 통일: json을 바로 반환
+}

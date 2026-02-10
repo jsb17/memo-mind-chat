@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
 
 from .config import settings, get_chat_model, set_chat_model
-from .storage import ensure_dirs, append_chat, load_chat_history, register_user, increase_num_uploaded
+from .storage import ensure_dirs, append_chat, load_chat_history, register_user, increase_num_uploaded, check_user_exists
 from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
 from .embeddings_hf import embed_text
 from .vdb import get_client, ensure_collection, COLLETION
@@ -46,6 +46,13 @@ class UserRegisterReq(BaseModel): # 사용자 등록 요청
     user_id: str
 
 class UserRegisterRes(BaseModel): # 사용자 등록 결과
+    status: str
+    user_id: str
+
+class UserExistsReq(BaseModel): 
+    user_id: str
+
+class UserExistsRes(BaseModel): 
     status: str
     user_id: str
 
@@ -90,6 +97,29 @@ def user_register(req: UserRegisterReq):
         raise HTTPException(
             status_code=409,
             detail=f"중복 ID가 존재합니다."
+        )
+
+@app.post("/user/exists", response_model=UserExistsRes)
+def user_exists(req: UserExistsReq):
+    """
+    ✅ 로그인 검증용:
+    - users.json에 user_id가 존재하면 exists=True
+    """
+    user_id = req.user_id.strip()
+    if not user_id:
+        raise HTTPException(
+            status_code=400,
+            detail="user_id는 빈 값일 수 없습니다."
+        )
+
+    # TODO: 실제 확인 로직
+    result = check_user_exists(user_id)
+    if result:
+        return {"status": "ok", "user_id": user_id}
+    else: 
+        raise HTTPException(
+            status_code=404,
+            detail=f"등록되지 않은 사용자입니다."
         )
         
 @app.post("/upload")

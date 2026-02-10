@@ -104,3 +104,19 @@ def increase_num_uploaded(user_id: str) -> int:
 
     save_users(users)
     return num_uploaded
+
+def check_user_exists(user_id: str) -> bool:
+    """
+    users.json에 존재하는(등록된) 사용자 확인
+    - users.json에 존재하면 True, 존재하지 않으면 False 반환
+    """
+    users = load_users()
+    print(f"[check_user_exists] load_users({len(users)}명): {users}")
+
+    # 중복 체크
+    for user in users:
+        if user['user_id'] == user_id:
+            return True
+
+    print("⛔ 등록되지 않은 사용자입니다. 가입 후 로그인해주세요.")
+    return False
