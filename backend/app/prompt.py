@@ -8,6 +8,12 @@ def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recen
     recent = recent_turns[-5:] if len(recent_turns) > 5 else recent_turns
     convo_text = ""
     for t in recent:
+        role = t.get("role")
+        content = t.get("content")
+
+        # ✅ meta/깨진 로그는 스킵
+        if not role or content is None:
+            continue
         convo_text += f"{t['role'].upper()}: {t['content']}\n"
 
     ctx = "\n\n".join([f"- {c}" for c in retrieved_chunks])
@@ -31,4 +37,5 @@ def build_prompt(chat_id: str, user_msg: str, retrieved_chunks: list[str], recen
 - 위 메모/대화 문맥을 참고해서 한국어로 쉽게 설명해줘.
 - 모르면 모른다고 말하고, 어떤 정보가 더 필요한지 한 줄로 알려줘.
 """
+    print(f"[build_prompt] {prompt}")
     return prompt

@@ -48,12 +48,6 @@ class Settings(BaseSettings):
     INSTR_DIR: str = os.path.join(DATA_DIR, "instructions")
     USERS_DIR: str = os.path.join(DATA_DIR, "users")
 
-    # ======================
-    # 현재 접속한 사용자 ID
-    # ======================
-
-    CURRENT_USER_ID: Optional[str] = None
-
     class Config:
         # FastAPI 실행 시 backend/.env 파일 자동 로드
         env_file = os.path.join(
@@ -65,16 +59,3 @@ class Settings(BaseSettings):
 
 # 설정 인스턴스 (전역에서 import 해서 사용)
 settings = Settings()
-
-# 런타임 모델 상태 추가
-_model_lock = Lock()
-_current_chat_model = settings.OLLAMA_CHAT_MODEL  # ✅ 최초는 config.py에 있는 모델명
-
-def get_chat_model() -> str:
-    with _model_lock:
-        return _current_chat_model
-
-def set_chat_model(model_name: str) -> None:
-    global _current_chat_model
-    with _model_lock:
-        _current_chat_model = model_name

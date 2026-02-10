@@ -1,27 +1,39 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import LeftSidebar from "./components/LeftSidebar";
 import LeftDrawer from "./components/LeftDrawer";
 import ChatPanel from "./components/ChatPanel";
 import ModelSelector from "./components/ModelSelector";
 import ProfileMenu from "./components/ProfileMenu";
 import ClickCatcher from "./components/ClickCatcher";
-import { getModels, selectModel, userRegister, listMemos, checkUserExists } from "./api";
+
+import {
+  getModels,
+  userRegister,
+  listMemos,
+  listChats,
+  checkUserExists,
+  uploadFile,
+  registerMemo,
+  deleteMemo,
+  createChat,
+  loadConversation,
+  selectChatModel
+} from "./api";
 
 import { ThemeContext } from "./theme/ThemeContext";
 import { THEME_LIST, THEMES } from "./theme/themes";
 
 export default function App() {
-  // ✅ 처음 접속 시 미로그인 상태
-  const [userId, setUserId] = useState(() => {
-    const saved = localStorage.getItem("user_id");
-    return saved ? saved : null;
-  });
-  const [chatId] = useState("room1");
+  const [userId, setUserId] = useState(() => localStorage.getItem("user_id") || null);
+  const [chatId, setChatId] = useState(() => localStorage.getItem("chat_id") || null);
+  const [chatLogs, setChatLogs] = useState([]);
+
+  // ✅ 새 채팅방 자동 생성 직후, loadConversation이 logs를 덮어쓰지 않게 1회 스킵용
+  const skipNextLoadChatIdRef = useRef(null);
 
   // ===== theme =====
   const [themeId, setThemeId] = useState(() => localStorage.getItem("theme_id") || "strawberry");
   const theme = useMemo(() => THEMES[themeId] || THEMES.strawberry, [themeId]);
-
   const changeTheme = (id) => {
     setThemeId(id);
     localStorage.setItem("theme_id", id);
@@ -31,7 +43,6 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState("memos");
 
-  // ✅ 로그인 사용자별로 로드되는 목록
   const [memos, setMemos] = useState([]);
   const [chats, setChats] = useState([]);
   const [listLoading, setListLoading] = useState(false);
@@ -55,45 +66,133 @@ export default function App() {
     popToast._t = window.setTimeout(() => setToast({ open: false, title: "", desc: "" }), 1600);
   };
 
-  // ===== add user/register =====
+  // ===== register/login =====
   const [showAddUser, setShowAddUser] = useState(false);
   const [newUserId, setNewUserId] = useState("");
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState("");
   const [userExistsError, setUserExistsError] = useState("");
-
-  // ===== login input =====
   const [loginUserId, setLoginUserId] = useState("");
 
   useEffect(() => {
     (async () => {
       const res = await getModels();
-      setCurrentModel(res.current || "");
+      setCurrentModel(res.current);
       setAvailableModels(res.available || []);
     })();
   }, []);
 
-  // ✅ 로그인(userId) 바뀔 때마다: 해당 사용자 메모/채팅 목록 로드
+  // ✅ 로그인(userId) 바뀔 때마다 목록 로드
   useEffect(() => {
     (async () => {
       if (!userId) {
         setMemos([]);
         setChats([]);
+        setChatId(null);
+        setChatLogs([]);
+        localStorage.removeItem("chat_id");
         return;
       }
+
       try {
         setListLoading(true);
         const [mRes, cRes] = await Promise.all([listMemos(userId), listChats(userId)]);
         setMemos(mRes?.items || []);
-        setChats(cRes?.items || []);
+
+        const chatList = Array.isArray(cRes) ? cRes : cRes?.items || [];
+        setChats(chatList);
+
+        const exists = chatId && chatList.some((c) => c.chat_id === chatId);
+        if (!exists) {
+          const next = chatList[0]?.chat_id || null;
+          setChatId(next);
+          if (next) localStorage.setItem("chat_id", next);
+          else localStorage.removeItem("chat_id");
+        }
       } catch (e) {
-        popToast("목록 로드 실패", "백엔드 상태/로그를 확인해줘");
+        popToast("목록 로드 실패", e?.message || "백엔드 상태/로그를 확인해줘");
       } finally {
         setListLoading(false);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
+
+  // ✅ chatId 변경 시: 대화 로드 (단, 자동 생성 직후는 1회 스킵)
+  // useEffect(() => {
+  //   (async () => {
+  //     if (!userId || !chatId) {
+  //       setChatLogs([]);
+  //       return;
+  //     }
+
+  //     // ✅ 자동 생성 직후 첫 전송을 위해 스킵
+  //     if (skipNextLoadChatIdRef.current === chatId) {
+  //       return;
+  //     }
+
+  //     try {
+  //       const res = await loadConversation(chatId);
+  //       const conv = res?.conversation || [];
+
+  //       let modelFromMeta = "";
+  //       if (Array.isArray(conv) && conv.length > 0) {
+  //         const first = conv[0];
+  //         const isMeta =
+  //           first &&
+  //           typeof first === "object" &&
+  //           ("chat_id" in first || "use_model" in first || "chat_instruction" in first);
+
+  //         setChatLogs(isMeta ? conv.slice(1) : conv);
+  //       } 
+  //       else {
+  //         setChatLogs([]);
+  //       }
+  //     } catch {
+  //       setChatLogs([]);
+  //     }
+  //   })();
+  // }, [userId, chatId]);
+  // ✅ chatId 변경 시: 대화 로드 (단, 자동 생성 직후는 1회 스킵)
+  useEffect(() => {
+    (async () => {
+      if (!userId || !chatId) {
+        setChatLogs([]);
+        return;
+      }
+
+      // ✅ 자동 생성 직후 첫 전송을 위해 스킵
+      if (skipNextLoadChatIdRef.current === chatId) {
+        return;
+      }
+
+      try {
+        const res = await loadConversation(chatId);
+        const conv = res?.conversation || [];
+
+        if (Array.isArray(conv) && conv.length > 0) {
+          const first = conv[0];
+
+          const isMeta =
+            first &&
+            typeof first === "object" &&
+            ("chat_id" in first || "use_model" in first || "chat_instruction" in first);
+
+          // ✅ 1) meta에서 채팅방 모델 읽어서 currentModel 반영
+          if (isMeta && first?.use_model) {
+            setCurrentModel(first.use_model);
+          }
+
+          // ✅ 2) ChatPanel에는 meta 제외한 turn만 로드
+          setChatLogs(isMeta ? conv.slice(1) : conv);
+        } else {
+          setChatLogs([]);
+        }
+      } catch {
+        setChatLogs([]);
+      }
+    })();
+  }, [userId, chatId]);
 
   const styles = useMemo(() => {
     return {
@@ -145,13 +244,7 @@ export default function App() {
       },
       title: { fontSize: 20, fontWeight: 800 },
       rightHeader: { display: "flex", alignItems: "center", gap: 12 },
-      toastWrap: {
-        position: "fixed",
-        top: 18,
-        left: "50%",
-        transform: "translateX(-50%)",
-        zIndex: 120,
-      },
+      toastWrap: { position: "fixed", top: 18, left: "50%", transform: "translateX(-50%)", zIndex: 120 },
       toast: {
         minWidth: 380,
         maxWidth: 560,
@@ -194,39 +287,38 @@ export default function App() {
   };
 
   const onSelectModel = async (m) => {
-    const res = await selectModel(m);
-    if (!res.ok) {
-      popToast("모델 변경 실패", res.error || "사용 가능한 모델 목록을 확인해줘");
-      if (res.available) setAvailableModels(res.available);
+    if (!chatId) {
+      popToast("채팅방 필요", "채팅방을 만든 뒤 모델을 바꿀 수 있어");
       return;
     }
-    setCurrentModel(res.current);
-    setModelOpen(false);
+    console.log(m)
+    try {
+      
+      const res = await selectChatModel(chatId, m);
+      if (!res.ok) {
+        popToast("모델 변경 실패", res.error || "사용 가능한 모델 목록을 확인해줘");
+        if (res.available) setAvailableModels(res.available);
+        return;
+      }
+      setCurrentModel(m);
+      setModelOpen(false);
+      popToast("✅ 모델 변경", `${chatId} → ${m}`);
+    } catch (e) {
+      popToast("모델 변경 실패", e?.message || "백엔드 상태 확인");
+    }
   };
 
-  // ✅ 신규 사용자 등록
   const onRegisterUser = async () => {
     const trimmed = newUserId.trim();
-    if (!trimmed) {
-      setRegisterError("사용자 ID를 입력해줘.");
-      return;
-    }
+    if (!trimmed) return setRegisterError("사용자 ID를 입력해줘.");
 
     try {
       setRegisterLoading(true);
       setRegisterError("");
-
       const data = await userRegister(trimmed);
-      if (!data || data.status !== "ok") {
-        throw new Error("⛔ 이미 중복된 사용자 ID가 존재합니다.");
-      }
-
-      // ✅ 등록=로그인 처리
       setUserId(data.user_id);
       localStorage.setItem("user_id", data.user_id);
-
       popToast("✅ 로그인 완료", `${data.user_id} 로 접속했어`);
-
       setNewUserId("");
       setShowAddUser(false);
       setProfileOpen(false);
@@ -237,52 +329,78 @@ export default function App() {
     }
   };
 
-  // ✅ 로그인(기존 사용자 id로 접속)
   const onLogin = async () => {
     const trimmed = loginUserId.trim();
-    if (!trimmed) {
-      popToast("로그인 필요", "사용자 ID를 입력해줘");
-      return;
-    }
-    
+    if (!trimmed) return popToast("로그인 필요", "사용자 ID를 입력해줘");
+
     try {
       setUserExistsError("");
+      const data = await checkUserExists(trimmed);
+      if (!data || data.status !== "ok") return setUserExistsError("⛔ 등록된 사용자 ID가 아닙니다.");
 
-      const data = await checkUserExists(trimmed)
-      
-      if (!data || data.status != "ok") {
-          console.log('⭐⭐')
-          setUserExistsError("⛔ 등록된 사용자 ID가 아닙니다.");
-          return;
-        }
-      
-      // 로그인
       setUserId(trimmed);
       localStorage.setItem("user_id", trimmed);
       popToast("✅ 로그인 완료", `${trimmed} 로 접속했어`);
       setLoginUserId("");
       setProfileOpen(false);
     } catch (e) {
-      setUserExistsError(e?.message || "로그인 중 오류 발생")
+      setUserExistsError(e?.message || "로그인 중 오류 발생");
     }
   };
 
-  // ✅ 로그아웃
   const onLogout = () => {
     setUserId(null);
     localStorage.removeItem("user_id");
+    localStorage.removeItem("chat_id");
+    setChatLogs([]);
     popToast("로그아웃", "다시 로그인해줘");
     setProfileOpen(false);
   };
 
   const overlayOn = modelOpen || profileOpen || settingsOpen;
 
+  // ✅ 채팅방 자동 생성 + 목록 반영 + (loadConversation 1회 스킵)
+  const ensureChatAndGetId = async () => {
+    if (!userId) throw new Error("로그인이 필요합니다.");
+    if (chatId) return chatId;
+
+    const res = await createChat(userId);
+    const newId = res?.chat_id;
+    if (!newId) throw new Error("채팅방 생성 실패(chat_id 없음)");
+
+    // ✅ 새 채팅방은 첫 전송까지 loadConversation 스킵
+    skipNextLoadChatIdRef.current = newId;
+
+    setChatId(newId);
+    localStorage.setItem("chat_id", newId);
+
+    // ✅ 채팅 목록 즉시 업데이트
+    setChats((prev) => {
+      const arr = Array.isArray(prev) ? prev : [];
+      const filtered = arr.filter((c) => c?.chat_id !== newId);
+      return [{ chat_id: newId }, ...filtered];
+    });
+
+    // ✅ 가능하면 서버 목록으로 동기화
+    try {
+      const cRes = await listChats(userId);
+      const chatList = Array.isArray(cRes) ? cRes : cRes?.items || [];
+      setChats(chatList);
+    } catch {}
+
+    return newId;
+  };
+
+  // ✅ 첫 메시지 전송이 끝난 뒤, 이후부터는 해당 채팅방 로드 허용
+  const markChatReadyForLoad = (id) => {
+    if (skipNextLoadChatIdRef.current === id) skipNextLoadChatIdRef.current = null;
+  };
+
   return (
     <ThemeContext.Provider value={{ themeId, theme, setThemeId: changeTheme }}>
       <div style={styles.page}>
         <ClickCatcher show={overlayOn} onClick={closeAllPopovers} />
 
-        {/* Toast */}
         {toast.open && (
           <div style={styles.toastWrap}>
             <div style={styles.toast}>
@@ -293,7 +411,6 @@ export default function App() {
         )}
 
         <div style={styles.shell}>
-          {/* LEFT: sidebar + drawer */}
           <div style={styles.leftRail}>
             <LeftSidebar
               userId={userId}
@@ -323,8 +440,8 @@ export default function App() {
                 changeTheme(id);
                 popToast("🎨 테마 변경", `${THEMES[id]?.name || id} 테마가 적용되었습니다`);
               }}
-              onHelp={() => popToast("📘 도움말", "사용법/단축키/FAQ를 여는 기능은 TODO")}
-              onBugReport={() => popToast("🐞 버그 신고", "버그 신고 폼/모달 연결은 TODO")}
+              onHelp={() => popToast("📘 도움말", "사용법/단축키/FAQ는 TODO")}
+              onBugReport={() => popToast("🐞 버그 신고", "버그 신고는 TODO")}
               supportEmail="support@memomind.chat"
               versionLabel="v1.0.0 · Build 001"
               onToast={popToast}
@@ -339,11 +456,59 @@ export default function App() {
                 chats={chats}
                 loading={listLoading}
                 onRequireLogin={() => popToast("로그인 필요", "⚠️ 프로필에서 로그인 먼저 해줘")}
+                onUploadMemoFile={async (file) => {
+                  if (!userId) return popToast("로그인 필요", "프로필에서 로그인 먼저 해줘");
+                  try {
+                    popToast("업로드", "파일 업로드 중...");
+                    const up = await uploadFile(userId, file);
+
+                    popToast("등록", "메모 등록(임베딩) 중...");
+                    const reg = await registerMemo({ user_id: userId, file_id: up.file_id, title: file.name });
+                    if (!reg?.ok) throw new Error(reg?.error || "메모 등록 실패");
+
+                    const mRes = await listMemos(userId);
+                    setMemos(mRes?.items || []);
+                    popToast("✅ 등록 완료", file.name);
+                  } catch (e) {
+                    popToast("업로드/등록 실패", e?.message || "백엔드 로그 확인");
+                  }
+                }}
+                onCreateChat={async () => {
+                  if (!userId) return popToast("로그인 필요", "프로필에서 로그인 먼저 해줘");
+                  try {
+                    const res = await createChat(userId);
+                    const newChatId = res?.chat_id;
+                    if (!newChatId) throw new Error("chat_id 없음");
+
+                    setChats((prev) => {
+                      const arr = Array.isArray(prev) ? prev : [];
+                      const filtered = arr.filter((c) => c?.chat_id !== newChatId);
+                      return [{ chat_id: newChatId }, ...filtered];
+                    });
+
+                    try {
+                      const cRes = await listChats(userId);
+                      const chatList = Array.isArray(cRes) ? cRes : cRes?.items || [];
+                      setChats(chatList);
+                    } catch {}
+
+                    setChatId(newChatId);
+                    localStorage.setItem("chat_id", newChatId);
+                    popToast("✅ 새 채팅방", newChatId);
+                  } catch (e) {
+                    popToast("채팅방 생성 실패", e?.message || "확인 필요");
+                  }
+                }}
+                activeChatId={chatId}
+                onSelectChat={(id) => {
+                  setChatId(id);
+                  localStorage.setItem("chat_id", id);
+                  popToast("채팅방 이동", id);
+                }}
               />
             )}
           </div>
 
-          {/* MAIN CARD */}
           <div style={styles.mainCard}>
             <div style={styles.header}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -383,10 +548,8 @@ export default function App() {
               registerError={registerError}
               registerLoading={registerLoading}
               onRegisterUser={onRegisterUser}
-
               userExistsError={userExistsError}
               setUserExistsError={setUserExistsError}
-              
               onClose={closeAllPopovers}
             />
 
@@ -403,9 +566,11 @@ export default function App() {
                 <ChatPanel
                   userId={userId}
                   chatId={chatId}
-                  onRequireLogin={() =>
-                    popToast("로그인 필요", "채팅을 사용하려면 프로필에서 로그인 먼저 해줘")
-                  }
+                  logs={chatLogs}
+                  setLogs={setChatLogs}
+                  ensureChatAndGetId={ensureChatAndGetId}
+                  markChatReadyForLoad={markChatReadyForLoad}
+                  onRequireLogin={() => popToast("로그인 필요", "프로필에서 로그인 먼저 해줘")}
                 />
               </div>
             </div>

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from datetime import datetime
 from .config import settings
+from typing import Any, Dict, List, Optional
 
 def ensure_dirs():
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
@@ -46,6 +47,26 @@ def load_instruction(chat_id: str) -> dict:
     with open(p, "r", encoding="utf-8") as f:
         return json.load(f)
 
+def create_chats(chat_id) -> bool:
+    try:
+        chats = [{
+            "chat_id": chat_id,
+            "chat_instruction": "",
+            "use_model": settings.OLLAMA_CHAT_MODEL
+        }]
+
+        CHAT_FILE = Path(os.path.join(settings.CHAT_DIR, f"{chat_id}.json"))
+
+        with open(CHAT_FILE, "w", encoding="utf-8") as f:
+            json.dump(chats, f, ensure_ascii=False, indent=2)
+
+        return True  # ✅ 파일 생성 성공
+
+    except Exception as e:
+        print(f"[ERROR] failed to create chat file ({chat_id}): {e}")
+        return False  # ❌ 파일 생성 실패
+
+
 def load_users() -> list[dict]:
     """
     users.json 파일을 읽어서 사용자 리스트 반환
@@ -83,7 +104,8 @@ def register_user(user_id: str) -> bool:
     else:
         users.append({
             "user_id": user_id,
-            "num_uploaded": 0
+            "num_uploaded": 0,
+            "num_chats": 0
         })
         save_users(users)
         print(f"[/register_user] save_users: '{user_id}' 등록 완료")
@@ -105,6 +127,23 @@ def increase_num_uploaded(user_id: str) -> int:
     save_users(users)
     return num_uploaded
 
+def increase_idx(user_id: str, idx_name: str) -> int:
+    """
+    특정 사용자의 num_uploaded(업로드한 메모 개수)를 1 증가
+    - inx_name: "num_uploaded" | "num_chats"
+    """
+    users = load_users()
+    idx = 0
+
+    for user in users:
+        if user["user_id"] == user_id:
+            user[idx_name] += 1 
+            idx = user[idx_name]
+            break
+
+    save_users(users)
+    return idx
+
 def check_user_exists(user_id: str) -> bool:
     """
     users.json에 존재하는(등록된) 사용자 확인
@@ -120,3 +159,62 @@ def check_user_exists(user_id: str) -> bool:
 
     print("⛔ 등록되지 않은 사용자입니다. 가입 후 로그인해주세요.")
     return False
+
+
+def load_chat_meta(chat_id: str) -> Dict[str, Any]:
+    """
+    chat 파일의 0번째(meta) dict를 반환. 없으면 기본 meta 생성 형태로 반환.
+    """
+    p = Path(os.path.join(settings.CHAT_DIR, f"{chat_id}.json"))
+    if not p.exists():
+        return {
+            "chat_id": chat_id,
+            "chat_instruction": "",
+            "use_model": settings.OLLAMA_CHAT_MODEL,
+        }
+
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(data, list) and len(data) > 0 and isinstance(data[0], dict) and "chat_id" in data[0]:
+            md = data[0]
+            if "use_model" not in md:
+                md["use_model"] = settings.OLLAMA_CHAT_MODEL
+            if "chat_instruction" not in md:
+                md["chat_instruction"] = ""
+            return md
+    except Exception:
+        pass
+
+    return {
+        "chat_id": chat_id,
+        "chat_instruction": "",
+        "use_model": settings.OLLAMA_CHAT_MODEL,
+    }
+
+def set_chat_model_in_file(chat_id: str, model: str) -> bool:
+    """
+    chat 파일의 meta.use_model을 수정해서 저장
+    """
+    p = Path(os.path.join(settings.CHAT_DIR, f"{chat_id}.json"))
+    if not p.exists():
+        return False
+
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            data = []
+
+        # meta 보정
+        if len(data) == 0 or not isinstance(data[0], dict) or "chat_id" not in data[0]:
+            data.insert(0, {"chat_id": chat_id, "chat_instruction": "", "use_model": settings.OLLAMA_CHAT_MODEL})
+
+        data[0]["use_model"] = model
+
+        # atomic write (간단 버전)
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(p)
+        return True
+    except Exception as e:
+        print(f"[WARN] set_chat_model_in_file failed: {chat_id} err={e}")
+        return False

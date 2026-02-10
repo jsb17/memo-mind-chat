@@ -1,89 +1,149 @@
-// frontend/src/api.js: 백엔드(API 서버)와 통신하는 함수들을 모아둔 파일
+// src/api.js
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
-const BASE = "http://localhost:8000";
+async function apiFetch(path, { method = "GET", headers, body } = {}) {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: headers || {},
+    body,
+  });
 
-export async function uploadFile(file) {
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      if (data?.detail) msg = data.detail;
+      else if (data?.error) msg = data.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+
+  const ct = res.headers.get("content-type") || "";
+  if (ct.includes("application/json")) return res.json();
+  return res.text();
+}
+
+/** ------------------------
+ *  Models
+ *  ------------------------ */
+export async function getModels() {
+  return apiFetch("/models", { method: "GET" });
+}
+
+export async function selectChatModel(chat_id, model) {
+  return apiFetch("/chat/model/select", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id, model }),
+  });
+}
+
+/** ------------------------
+ *  User
+ *  ------------------------ */
+export async function userRegister(user_id) {
+  return apiFetch("/user/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id }),
+  });
+}
+
+export async function checkUserExists(user_id) {
+  return apiFetch("/user/exists", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id }),
+  });
+}
+
+/** ------------------------
+ *  Memo
+ *  ------------------------ */
+export async function uploadFile(user_id, file) {
   const fd = new FormData();
   fd.append("file", file);
-  const res = await fetch(`${BASE}/upload`, { method: "POST", body: fd });
-  return res.json();
+
+  return apiFetch(`/memo/upload?user_id=${encodeURIComponent(user_id)}`, {
+    method: "POST",
+    body: fd,
+  });
 }
 
 export async function registerMemo({ user_id, file_id, title }) {
-  const res = await fetch(`${BASE}/register`, {
+  return apiFetch("/memo/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_id, file_id, title }),
   });
-  return res.json();
 }
 
-export async function listMemos(user_id) {
-  const res = await fetch(`${BASE}/list_memos?user_id=${encodeURIComponent(user_id)}`);
-  return res.json();
-}
-
-export async function deleteMemo({ user_id, memo_id }) {
-  const res = await fetch(`${BASE}/delete_memo`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id, memo_id }),
+export async function listMemos(user_id, limit = 50) {
+  return apiFetch(`/memo/list?user_id=${encodeURIComponent(user_id)}&limit=${limit}`, {
+    method: "GET",
   });
-  return res.json();
 }
 
-// 스트리밍 채팅: 서버가 text/plain으로 토큰(조각) 보내면 그대로 받아서 onDelta로 넘김
-export async function chatStream(payload, onDelta) {
-  const res = await fetch(`${BASE}/chat_stream`, {
+export async function deleteMemo({ user_id, file_id }) {
+  return apiFetch("/memo/delete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ user_id, file_id }),
+  });
+}
+
+/** ------------------------
+ *  Chats
+ *  ------------------------ */
+export async function createChat(user_id) {
+  return apiFetch(`/chat/create?user_id=${encodeURIComponent(user_id)}`, {
+    method: "POST",
+  });
+}
+
+export async function listChats(user_id) {
+  return apiFetch(`/chat/list?user_id=${encodeURIComponent(user_id)}`, {
+    method: "POST",
+  });
+}
+
+export async function loadConversation(chat_id) {
+  return apiFetch(`/chat/load_conversation?chat_id=${encodeURIComponent(chat_id)}`, {
+    method: "POST",
+  });
+}
+
+/** ✅ 스트리밍 채팅 */
+export async function chatStream({ user_id, chat_id, message, top_k = 5, onDelta }) {
+  const res = await fetch(`${BASE_URL}/chat_stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id, chat_id, message, top_k }),
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || "chat_stream failed");
+    let msg = `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      if (data?.detail) msg = data.detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder("utf-8");
 
+  let full = "";
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
     const chunk = decoder.decode(value, { stream: true });
-    onDelta(chunk);
+    full += chunk;
+    onDelta?.(chunk);
   }
-}
-
-export async function getModels() {
-  const res = await fetch(`${BASE}/models`);
-  return res.json();
-}
-
-export async function selectModel(model) {
-  const res = await fetch(`${BASE}/models/select`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model }),
-  });
-  return res.json();
-}
-
-export async function userRegister(user_id) {
-  const res = await fetch(`${BASE}/user/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id }),
-  });
-  return res.json(); // 다른 함수들과 통일: json을 바로 반환
-}
-
-export async function checkUserExists(user_id) {
-  const res = await fetch(`${BASE}/user/exists`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id }),
-  });
-  return res.json(); // 다른 함수들과 통일: json을 바로 반환
+  return full;
 }

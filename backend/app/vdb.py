@@ -3,7 +3,7 @@ from qdrant_client.http.models import Distance, VectorParams, PointStruct, Filte
 from .config import settings
 
 _client = None
-COLLETION = "memos"
+COLLECTION = "memos"
 
 def get_client() -> QdrantClient:
     global _client
@@ -19,7 +19,7 @@ def ensure_collection(user_id: str, vector_size: int):
     - distance = 임베딩 유사도 검색 시 COSINE 기반 거리 계산
     """
     client = get_client()
-    name = COLLETION
+    name = COLLECTION
 
     # 컬렉션이 없으면 생성
     existing = [c.name for c in client.get_collections().collections]
@@ -40,7 +40,7 @@ def ensure_collection(user_id: str, vector_size: int):
 def upsert_chunk(client: QdrantClient, point_id: str, user_id: str, dense_vec: list[float], payload: dict):
     """만들어진 벡터(dense_vec)를 VDB에 Upsert"""
     payload = {**payload, "user_id": user_id}
-    name = COLLETION
+    name = COLLECTION
 
     client.upsert(
         collection_name=name,
@@ -58,7 +58,7 @@ def search_my_memos(client: QdrantClient, user_id: str, query_vec: list[float], 
     flt = Filter(
         must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]
     )
-    name = COLLETION
+    name = COLLECTION
 
     return client.search(
         collection_name=name,

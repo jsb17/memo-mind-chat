@@ -1,161 +1,181 @@
+// src/components/LeftDrawer.jsx
+import { useMemo, useRef } from "react";
 import { useTheme } from "../theme/ThemeContext";
 
-export default function LeftDrawer({ tab, onChangeTab, userId, memos, chats, loading, onRequireLogin }) {
+export default function LeftDrawer({
+  tab,
+  onChangeTab,
+  userId,
+  memos = [],
+  chats = [],
+  loading = false,
+  onRequireLogin,
+  onUploadMemoFile,
+  onCreateChat,
+  activeChatId,
+  onSelectChat,
+}) {
   const { theme } = useTheme();
-  const loggedIn = !!userId;
+  const fileRef = useRef(null);
 
-  const tabBtn = (active) => ({
-    width: 92,
-    height: 34,
-    borderRadius: 17,
-    cursor: "pointer",
-    border: active ? `1px solid ${theme.primary}` : `1px solid ${theme.border}`,
-    background: active ? theme.primary : theme.bg,
-    color: active ? "#fff" : theme.muted,
-    fontWeight: active ? 900 : 800,
-    fontSize: 13,
-    display: "grid",
-    placeItems: "center",
-    userSelect: "none",
-  });
+  const canUse = !!userId;
 
-  const card = {
-    borderRadius: 18,
-    border: `1px solid ${theme.border}`,
-    background: theme.surface,
-    padding: 14,
+  const sortedChats = useMemo(() => {
+    // chat_id: {user_id}_{num}_chat 형태라면 num 기준 정렬
+    const copy = [...(chats || [])];
+    copy.sort((a, b) => {
+      const na = parseInt((a.chat_id || "").split("_")[1] || "0", 10);
+      const nb = parseInt((b.chat_id || "").split("_")[1] || "0", 10);
+      return nb - na;
+    });
+    return copy;
+  }, [chats]);
+
+  const styles = {
+    wrap: {
+      width: 360,
+      borderRadius: 24,
+      background: theme.surface,
+      border: `1px solid ${theme.border}`,
+      boxShadow: "0 10px 30px rgba(17,24,39,0.08)",
+      overflow: "hidden",
+      display: "flex",
+      flexDirection: "column",
+    },
+    head: {
+      padding: 14,
+      borderBottom: `1px solid ${theme.border}`,
+      display: "flex",
+      gap: 8,
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    tabs: { display: "flex", gap: 8 },
+    tabBtn: (active) => ({
+      padding: "8px 10px",
+      borderRadius: 12,
+      border: `1px solid ${theme.border}`,
+      background: active ? `${theme.primary}1A` : theme.surface,
+      cursor: "pointer",
+      fontWeight: 800,
+      fontSize: 12,
+      color: active ? theme.primary : theme.text,
+    }),
+    body: { flex: 1, minHeight: 0, overflow: "auto", padding: 14 },
+    btn: (primary = false) => ({
+      width: "100%",
+      padding: "10px 12px",
+      borderRadius: 14,
+      border: `1px solid ${theme.border}`,
+      background: primary ? `${theme.primary}1A` : theme.surface,
+      color: primary ? theme.primary : theme.text,
+      cursor: "pointer",
+      fontWeight: 900,
+    }),
+    muted: { fontSize: 12, color: theme.muted, fontWeight: 650 },
+    item: (active) => ({
+      padding: 12,
+      borderRadius: 16,
+      border: `1px solid ${theme.border}`,
+      background: active ? `${theme.primary}1A` : theme.surface,
+      cursor: "pointer",
+    }),
+    itemTitle: { fontSize: 13, fontWeight: 900, color: theme.text },
+    itemSub: { fontSize: 12, color: theme.muted, marginTop: 4, wordBreak: "break-all" },
+    hr: { height: 1, background: theme.border, margin: "12px 0" },
   };
-
-  const itemCard = {
-    borderRadius: 18,
-    border: `1px solid ${theme.border}`,
-    background: theme.surface,
-    padding: 14,
-    cursor: "pointer",
-  };
-
-  const emptyGate = (
-    <div style={card}>
-      <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>⚠️ 로그인이 필요해요</div>
-      <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5, lineHeight: 1.5 }}>
-        {tab === "memos" ? "메모 목록을 보려면 로그인해줘." : "채팅 목록을 보려면 로그인해줘."}
-      </div>
-      <button
-        onClick={() => onRequireLogin?.()}
-        style={{
-          marginTop: 12,
-          height: 38,
-          borderRadius: 14,
-          border: `1px solid ${theme.primary}`,
-          background: theme.primary,
-          color: "#fff",
-          fontWeight: 900,
-          cursor: "pointer",
-          width: "100%",
-        }}
-      >
-        프로필에서 로그인하기
-      </button>
-    </div>
-  );
 
   return (
-    <div
-      style={{
-        width: 320,
-        borderRadius: 24,
-        background: theme.surface,
-        border: `1px solid ${theme.border}`,
-        boxShadow: "0 10px 30px rgba(17,24,39,0.08)",
-        padding: 16,
-        boxSizing: "border-box",
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-      }}
-    >
-      <div style={{ fontSize: 16, fontWeight: 900, color: theme.text }}>관리</div>
+    <div style={styles.wrap}>
+      <div style={styles.head}>
+        <div style={styles.tabs}>
+          <button style={styles.tabBtn(tab === "memos")} onClick={() => onChangeTab("memos")}>
+            📚 메모
+          </button>
+          <button style={styles.tabBtn(tab === "chats")} onClick={() => onChangeTab("chats")}>
+            💬 채팅방
+          </button>
+        </div>
 
-      <div style={{ display: "flex", gap: 8 }}>
-        <div style={tabBtn(tab === "memos")} onClick={() => onChangeTab("memos")}>
-          Memos
-        </div>
-        <div style={tabBtn(tab === "chats")} onClick={() => onChangeTab("chats")}>
-          Chats
-        </div>
+        {loading ? <div style={styles.muted}>불러오는 중…</div> : null}
       </div>
 
-      <div
-        style={{
-          height: 40,
-          borderRadius: 16,
-          background: theme.bg,
-          border: `1px solid ${theme.border}`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "0 12px",
-          boxSizing: "border-box",
-          color: theme.muted,
-          fontSize: 13,
-        }}
-      >
-        <div>검색: 제목/태그…</div>
-        <div
-          style={{
-            width: 20,
-            height: 20,
-            borderRadius: "50%",
-            background: theme.accent,
-            opacity: 0.22,
-          }}
-        />
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
-        {!loggedIn ? (
-          emptyGate
-        ) : loading ? (
-          <div style={card}>
-            <div style={{ color: theme.muted, fontSize: 12.5 }}>목록 불러오는 중...</div>
-          </div>
-        ) : tab === "memos" ? (
+      <div style={styles.body}>
+        {tab === "memos" ? (
           <>
-            {memos?.length ? (
-              memos.map((m) => (
-                <div key={m.id ?? m.title} style={itemCard} title={m.title}>
-                  <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>📝 {m.title}</div>
-                  {m.subtitle ? (
-                    <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>{m.subtitle}</div>
-                  ) : null}
-                </div>
-              ))
+            <button
+              style={styles.btn(true)}
+              onClick={() => {
+                if (!canUse) return onRequireLogin?.();
+                fileRef.current?.click();
+              }}
+            >
+              ⬆️ 파일 업로드
+            </button>
+
+            <input
+              ref={fileRef}
+              type="file"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                onUploadMemoFile?.(f);
+              }}
+            />
+
+            <div style={styles.hr} />
+
+            {!canUse ? (
+              <div style={styles.muted}>로그인 후 메모를 볼 수 있어.</div>
+            ) : memos.length === 0 ? (
+              <div style={styles.muted}>등록된 메모가 없어.</div>
             ) : (
-              <div style={card}>
-                <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>메모가 없어요</div>
-                <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
-                  파일을 업로드/등록하면 여기에 표시돼요.
-                </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {memos.map((m) => (
+                  <div key={m.file_id} style={styles.item(false)}>
+                    <div style={styles.itemTitle}>{m.title || "Untitled"}</div>
+                    <div style={styles.itemSub}>{m.file_id}</div>
+                  </div>
+                ))}
               </div>
             )}
           </>
         ) : (
           <>
-            {chats?.length ? (
-              chats.map((c) => (
-                <div key={c.id ?? c.title} style={itemCard} title={c.title}>
-                  <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>💬 {c.title}</div>
-                  {c.subtitle ? (
-                    <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>{c.subtitle}</div>
-                  ) : null}
-                </div>
-              ))
+            <button
+              style={styles.btn(true)}
+              onClick={() => {
+                if (!canUse) return onRequireLogin?.();
+                onCreateChat?.();
+              }}
+            >
+              ➕ 채팅방 생성
+            </button>
+
+            <div style={styles.hr} />
+
+            {!canUse ? (
+              <div style={styles.muted}>로그인 후 채팅방을 사용할 수 있어.</div>
+            ) : sortedChats.length === 0 ? (
+              <div style={styles.muted}>채팅방이 없어. 위 버튼으로 만들어봐.</div>
             ) : (
-              <div style={card}>
-                <div style={{ fontWeight: 900, color: theme.text, fontSize: 14 }}>채팅방이 없어요</div>
-                <div style={{ marginTop: 6, color: theme.muted, fontSize: 12.5 }}>
-                  새 채팅을 만들면 여기에 표시돼요.
-                </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {sortedChats.map((c) => {
+                  const id = c.chat_id;
+                  const active = id === activeChatId;
+                  return (
+                    <div
+                      key={id}
+                      style={styles.item(active)}
+                      onClick={() => onSelectChat?.(id)}
+                    >
+                      <div style={styles.itemTitle}>{id}</div>
+                      <div style={styles.itemSub}>클릭하면 대화 이력 로드</div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </>

@@ -5,18 +5,20 @@ import zlib
 import json
 import datetime
 from pathlib import Path
+from typing import List, Dict
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from qdrant_client.http.models import PointStruct, Filter, FieldCondition, MatchValue
+from qdrant_client.http import models as qmodels
 
-from .config import settings, get_chat_model, set_chat_model
-from .storage import ensure_dirs, append_chat, load_chat_history, register_user, increase_num_uploaded, check_user_exists
+from .config import settings
+from .storage import *
 from .llm_ollama import ollama_chat, ollama_chat_stream, ollama_list_models
 from .embeddings_hf import embed_text
-from .vdb import get_client, ensure_collection, COLLETION
+from .vdb import get_client, ensure_collection, COLLECTION
 from .hybrid_search import bm25_rank
 from .doc_preprocessing import preprocess_document
 from .prompt import build_prompt
@@ -36,23 +38,14 @@ app.add_middleware(
 )
 ensure_dirs()
 
-settings.CURRENT_USER_ID = 'sebbang'
-print(f'⛔ {settings.CURRENT_USER_ID}')
 
 # -----------------------
 # 요청/응답 스키마
 # -----------------------
-class UserRegisterReq(BaseModel): # 사용자 등록 요청
+class UserReq(BaseModel):
     user_id: str
 
-class UserRegisterRes(BaseModel): # 사용자 등록 결과
-    status: str
-    user_id: str
-
-class UserExistsReq(BaseModel): 
-    user_id: str
-
-class UserExistsRes(BaseModel): 
+class UserRes(BaseModel):
     status: str
     user_id: str
 
@@ -68,25 +61,23 @@ class DeleteMemoReq(BaseModel):
 class ChatReq(BaseModel):
     user_id: str
     chat_id: str
-    message: str
+    message: str # 사용자 질문
     top_k: int = 5
 
-class SelectModelReq(BaseModel):
+class ChatSelectModelReq(BaseModel):
+    chat_id: str
     model: str
 
 # -----------------------
 # API
 # -----------------------
-@app.post("/user/register", response_model=UserRegisterRes)
-def user_register(req: UserRegisterReq):
-    # ✅ 여기서 "등록"이란: user_id를 시스템에서 쓸 수 있게 보장해주는 단계
-    # 예: 서버 디스크에 사용자 폴더 생성, DB에 유저 레코드 생성 등
-
+@app.post("/user/register", response_model=UserRes)
+def user_register(req: UserReq):
     user_id = req.user_id.strip()
     if not user_id:
         raise HTTPException(
             status_code=400,
-            detail="user_id는 빈 값일 수 없습니다."
+            detail="⛔ user_id는 빈 값일 수 없습니다."
         )
 
     # TODO: 실제 등록 로직(폴더 생성/DB upsert 등)
@@ -96,20 +87,16 @@ def user_register(req: UserRegisterReq):
     else: 
         raise HTTPException(
             status_code=409,
-            detail=f"중복 ID가 존재합니다."
+            detail=f"⛔ 중복 ID가 존재합니다."
         )
 
-@app.post("/user/exists", response_model=UserExistsRes)
-def user_exists(req: UserExistsReq):
-    """
-    ✅ 로그인 검증용:
-    - users.json에 user_id가 존재하면 exists=True
-    """
+@app.post("/user/exists", response_model=UserRes)
+def user_exists(req: UserReq):
     user_id = req.user_id.strip()
     if not user_id:
         raise HTTPException(
             status_code=400,
-            detail="user_id는 빈 값일 수 없습니다."
+            detail="⛔ user_id는 빈 값일 수 없습니다."
         )
 
     # TODO: 실제 확인 로직
@@ -119,13 +106,13 @@ def user_exists(req: UserExistsReq):
     else: 
         raise HTTPException(
             status_code=404,
-            detail=f"등록되지 않은 사용자입니다."
+            detail=f"⛔ 등록되지 않은 사용자입니다."
         )
         
-@app.post("/upload")
-async def upload_file(file: UploadFile = File(...)):
-    user_id = settings.CURRENT_USER_ID
-    num_uploaded = increase_num_uploaded(user_id)
+
+@app.post("/memo/upload")
+async def upload_file(user_id, file: UploadFile = File(...)):
+    num_uploaded = increase_idx(user_id, "num_uploaded")
     file_id = f"{user_id}_{num_uploaded}_{file.filename}"
 
     save_path = os.path.join(settings.UPLOAD_DIR, file_id)
@@ -133,7 +120,7 @@ async def upload_file(file: UploadFile = File(...)):
         f.write(await file.read())
     return {"file_id": file_id, "filename": file.filename, "path": save_path}
 
-@app.post("/register")
+@app.post("/memo/register")
 def register_memo(req: RegisterMemoReq):
     t0 = time.time()
     try:
@@ -168,8 +155,8 @@ def register_memo(req: RegisterMemoReq):
 
         client = get_client()
 
-        # ⚠️ 여기도 점검 필요: COLLETION 오타/값
-        cname = COLLETION
+        # ⚠️ 여기도 점검 필요: COLLECTION 오타/값
+        cname = COLLECTION
         print("[/register] upsert to:", cname, flush=True)
 
         points = []
@@ -189,7 +176,7 @@ def register_memo(req: RegisterMemoReq):
                     id=point_id,
                     vector=emb,
                     payload={
-                        "user_id": settings.CURRENT_USER_ID,
+                        "user_id": req.user_id,
                         "file_id": req.file_id,
                         "file_title": title,
                         "file_path": file_path,
@@ -226,33 +213,33 @@ def register_memo(req: RegisterMemoReq):
 
         return {"ok": False, "error": repr(e), "status_code": status, "content": content}
 
-@app.post("/delete_memo")
-def delete_memo(req: DeleteMemoReq):
-    """
-    Qdrant point 삭제
-    """
-    client = get_client()
-    cname = COLLETION
-
-    client.delete(collection_name=cname, points_selector=[req.memo_id])
-    return {"ok": True}
-
-@app.get("/list_memos")
+@app.get("/memo/list")
 def list_memos(user_id: str, limit: int = 50):
     """
     Qdrant에서 스크롤로 payload 일부를 가져와 file_id 단위로 간단 묶기
     - 실서비스면 SQLite 메타DB로 '파일 단위' 목록을 별도로 관리 추천
     """
     client = get_client()
-    cname = COLLETION
+    cname = COLLECTION
     # 컬렉션이 없으면 빈 목록
     existing = [c.name for c in client.get_collections().collections]
     if cname not in existing:
         return {"items": []}
+    
+    # ✅ user_id 필터 적용
+    flt = qmodels.Filter(
+        must=[
+            qmodels.FieldCondition(
+                key="user_id",
+                match=qmodels.MatchValue(value=user_id),
+            )
+        ]
+    )
 
     # scroll로 points payload 가져오기
     points, _next = client.scroll(
         collection_name=cname,
+        scroll_filter=flt,
         limit=limit,
         with_payload=True,
         with_vectors=False,
@@ -265,11 +252,22 @@ def list_memos(user_id: str, limit: int = 50):
         if file_id not in seen:
             seen[file_id] = {
                 "file_id": file_id,
-                "title": md.get("title", ""),
+                "title": md.get("file_title", ""),
                 "sample_memo_id": str(p.id),
             }
-
+    print(f"[/memo/list] {list(seen.values())}")
     return {"items": list(seen.values())}
+
+@app.post("/memo/delete")
+def delete_memo(req: DeleteMemoReq):
+    """
+    Qdrant point 삭제
+    """
+    client = get_client()
+    cname = COLLECTION
+
+    client.delete(collection_name=cname, points_selector=[req.file_id])
+    return {"ok": True}
 
 @app.post("/chat")
 def chat(req: ChatReq):
@@ -281,7 +279,7 @@ def chat(req: ChatReq):
     5) 대화 이력 JSON 누적 저장
     """
     client = get_client()
-    cname = COLLETION
+    cname = COLLECTION
 
     # 컬렉션 없으면 검색 결과 없이 진행
     existing = [c.name for c in client.get_collections().collections]
@@ -289,12 +287,18 @@ def chat(req: ChatReq):
 
     docs = []
     if has_col:
+        print(f"[/chat] {req.message}")
         q_emb = embed_text(req.message)
+
+        flt = qmodels.Filter(
+            must=[qmodels.FieldCondition(key="user_id", match=qmodels.MatchValue(value=req.user_id))]
+        )
 
         # 넉넉히 후보를 뽑아서 BM25로 재정렬
         candidates = client.search(
             collection_name=cname,
             query_vector=q_emb,
+            query_filter=flt,
             limit=max(req.top_k * 3, 10),
             with_payload=True,
         )
@@ -316,9 +320,11 @@ def chat(req: ChatReq):
         retrieved_chunks=picked,
         recent_turns=history
     )
+    meta = load_chat_meta(req.chat_id)
+    use_model = meta.get("use_model", settings.OLLAMA_CHAT_MODEL)
 
     append_chat(req.chat_id, "user", req.message)
-    answer = ollama_chat(prompt)
+    answer = ollama_chat(prompt, use_model)
     append_chat(req.chat_id, "assistant", answer)
 
     return {"answer": answer, "retrieved": picked}
@@ -330,17 +336,22 @@ def chat_stream(req: ChatReq):
     - 프론트는 수신 chunk를 그대로 화면에 이어붙임
     """
     client = get_client()
-    cname = COLLETION
+    cname = COLLECTION
 
     existing = [c.name for c in client.get_collections().collections]
     has_col = cname in existing
 
     docs = []
     if has_col:
+        print(f"[/chat_stream] {req.message}")
         q_emb = embed_text(req.message)
+        flt = qmodels.Filter(
+            must=[qmodels.FieldCondition(key="user_id", match=qmodels.MatchValue(value=req.user_id))]
+        )
         candidates = client.search(
             collection_name=cname,
             query_vector=q_emb,
+            query_filter=flt,
             limit=max(req.top_k * 3, 10),
             with_payload=True,
         )
@@ -360,13 +371,15 @@ def chat_stream(req: ChatReq):
         retrieved_chunks=picked,
         recent_turns=history
     )
+    meta = load_chat_meta(req.chat_id)
+    use_model = meta.get("use_model", settings.OLLAMA_CHAT_MODEL)
 
     # 대화 저장(사용자)
     append_chat(req.chat_id, "user", req.message)
 
     def gen():
       full = ""
-      for delta in ollama_chat_stream(prompt):
+      for delta in ollama_chat_stream(prompt, use_model):
           full += delta
           yield delta
       # 스트림 끝나면 최종 답을 저장
@@ -374,30 +387,101 @@ def chat_stream(req: ChatReq):
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
 
+@app.post("/chat/create")
+async def create_chat(user_id):
+    num_chats = increase_idx(user_id, "num_chats")
+    chat_id = f"{user_id}_{num_chats}_chat"
+    result = create_chats(chat_id)
+    if result:
+        return {"status": "ok", "chat_id": chat_id}
+    else: 
+        raise HTTPException(
+            status_code=409,
+            detail=f"⛔ 채팅방 생성에 실패했습니다."
+        )
+
+@app.post("/chat/list")
+async def list_chats(user_id: str) -> List[Dict]:
+    chats = []
+
+    # ✅ user_id로 시작하는 chat 파일만 검색
+    for path in Path(settings.CHAT_DIR).glob(f"{user_id}_*_chat.json"):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                chats.append({
+                    "chat_id": path.stem,  # 파일명 기반 chat_id
+                    # "data": data
+                })
+        except Exception as e:
+            print(f"[WARN] failed to read {path.name}: {e}")
+
+    return chats
+
+@app.post("/chat/load_conversation")
+def load_conversation(chat_id: str):
+    """
+    ✅ 하나의 채팅방 대화이력 로드
+    - 채팅방 클릭 시 호출
+    - 저장된 JSON 파일을 읽어서 conversation 그대로 반환
+    """
+    CHAT_FILE = Path(os.path.join(settings.CHAT_DIR, f"{chat_id}.json"))
+
+    # ✅ 파일 없으면 빈 대화로
+    if not CHAT_FILE.exists():
+        raise HTTPException(
+            status_code=409,
+            detail=f"⛔ 채팅방이 존재하지 않습니다."
+        )
+
+    try:
+        with open(CHAT_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        # ✅ 기대 형태: 리스트(list)여야 함
+        if not isinstance(data, list):
+            return {
+                "status": "error",
+                "chat_id": chat_id,
+                "conversation": []
+            }
+
+        return {
+            "status": "ok",
+            "chat_id": chat_id,
+            "conversation": data
+        }
+
+    except Exception as e:
+        # ✅ 파일 깨짐/JSON 파싱 실패 대비
+        print(f"[WARN] load_conversation failed: {CHAT_FILE} err={e}")
+        return {
+            "status": "error",
+            "chat_id": chat_id,
+            "conversation": []
+        }
+
 @app.get("/models")
 def get_models():
     """
     프론트 드롭다운에 뿌릴 모델 목록 + 현재 선택된 모델
     """
     available = ollama_list_models()
+    print(f"[/models]: {available}")
     return {
-        "current": get_chat_model(),
+        "current": settings.OLLAMA_CHAT_MODEL,
         "available": available,
     }
 
-@app.post("/models/select")
-def select_model(req: SelectModelReq):
-    """
-    선택된 모델을 서버 런타임에 반영 (메모리)
-    """
+@app.post("/chat/model/select")
+def select_chat_model(req: ChatSelectModelReq):
+    print(f"[/chat/model/select]: start")
     available = ollama_list_models()
     if req.model not in available:
-        return {"ok": False, "error": "model not available", "available": available, "current": get_chat_model()}
+        raise HTTPException(status_code=400, detail="model not available")
+    print(f"[/chat/model/select]: req - {req}")
+    ok = set_chat_model_in_file(req.chat_id, req.model)
+    if not ok:
+        raise HTTPException(status_code=404, detail="chat not found")
 
-    set_chat_model(req.model)
-    return {"ok": True, "current": get_chat_model()}
-
-@app.get("/embed/models")
-def list_embed_models():
-    # ✅ 프론트에서 드롭다운/토글로 사용
-    return {"models": HF_EMBED_MODELS, "default": DEFAULT_EMBED_MODEL}
+    return {"ok": True, "chat_id": req.chat_id, "model": req.model}

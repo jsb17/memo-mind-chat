@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTheme } from "../theme/ThemeContext";
 import SettingsPanel from "./SettingsPanel";
 
@@ -22,6 +23,9 @@ export default function LeftSidebar({
   const { theme } = useTheme();
   const loggedIn = !!userId;
 
+  // ✅ 숨김 파일 인풋 ref
+  const memoFileRef = useRef(null);
+
   const iconSlot = (activeBg) => ({
     width: 52,
     height: 44,
@@ -45,6 +49,60 @@ export default function LeftSidebar({
     fontWeight: 900,
     fontSize: 14,
   });
+
+  // ✅ 작은 버튼 스타일 (사이드바용)
+  const miniBtn = {
+    width: 56,
+    padding: "6px 8px",
+    borderRadius: 12,
+    border: `1px solid ${theme.border}`,
+    background: theme.surface,
+    color: theme.text,
+    fontSize: 10.5,
+    cursor: "pointer",
+    userSelect: "none",
+    lineHeight: 1.1,
+  };
+
+  const miniBtnDisabled = {
+    ...miniBtn,
+    opacity: 0.5,
+    cursor: "not-allowed",
+  };
+
+  const openMemoFilePicker = () => {
+    if (!loggedIn) {
+      onToast?.("로그인이 필요해요");
+      return;
+    }
+    memoFileRef.current?.click();
+  };
+
+  const handleMemoFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // ✅ 확장자 제한 (txt, md)
+    const ok = /\.(txt|md)$/i.test(file.name);
+    if (!ok) {
+      onToast?.("txt 또는 md 파일만 업로드할 수 있어요");
+      e.target.value = "";
+      return;
+    }
+
+    onUploadMemoFile?.(file);
+
+    // 같은 파일 다시 선택 가능하게 초기화
+    e.target.value = "";
+  };
+
+  const handleCreateChat = () => {
+    if (!loggedIn) {
+      onToast?.("로그인이 필요해요");
+      return;
+    }
+    onCreateChat?.();
+  };
 
   return (
     <div
@@ -136,6 +194,17 @@ export default function LeftSidebar({
           <div style={circleIcon(theme.primary, 1)}>📝</div>
         </div>
         <div style={{ fontSize: 10.5, color: theme.muted }}>Memos</div>
+
+        
+
+        {/* ✅ 숨김 파일 인풋 */}
+        <input
+          ref={memoFileRef}
+          type="file"
+          accept=".txt,.md,text/plain,text/markdown"
+          style={{ display: "none" }}
+          onChange={handleMemoFileChange}
+        />
       </div>
 
       {/* Chats */}
@@ -144,6 +213,8 @@ export default function LeftSidebar({
           <div style={circleIcon(theme.primary, 0.85)}>💬</div>
         </div>
         <div style={{ fontSize: 10.5, color: theme.muted }}>Chats</div>
+
+        
       </div>
 
       <div style={{ flex: 1 }} />
