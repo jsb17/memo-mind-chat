@@ -32,8 +32,8 @@
 
 ### 채팅방 사이드 바 및 채팅방 지침 설정 화면
 <p>
-  <img src="assets/memo-mind-chat UI_채팅 사이드바.png" height="350">
-  <img src="assets/memo-mind-chat UI_채팅방 지침.png" height="350">
+  <img src="assets/memo-mind-chat UI_채팅 사이드바.png" height="300">
+  <img src="assets/memo-mind-chat UI_채팅방 지침.png" height="300">
 </p>
 
 
