@@ -26,6 +26,17 @@
 ➡️ **질문 한 번으로, 내가 정리해둔 메모 기반 답변 받기**
 
 
+## 📊 MemoMind Chat 화면
+### 전체 화면
+<img src="assets/memo-mind-chat UI.png" height="350">
+
+### 채팅방 사이드 바 및 채팅방 지침 설정 화면
+<p>
+  <img src="assets/memo-mind-chat UI_채팅 사이드바.png" height="350">
+  <img src="assets/memo-mind-chat UI_채팅방 지침.png" height="350">
+</p>
+
+
 ## 🧩 주요 기능
 
 ### 1. 개인 기술 메모 벡터 저장 (Vector DB)
